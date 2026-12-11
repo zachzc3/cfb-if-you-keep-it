@@ -860,6 +860,7 @@ const SCENARIOS = [
   { id: "farm", live: true, title: "NFL Farm System", tag: "Minor-league style", d: "Every NFL club partners with 2 or 3 big programs near it: Triple-A, Double-A, Single-A. Players belong to the NFL organization; the draft stocks the farm, camp sorts the levels, and injuries set off call-up chains all the way up." },
   { id: "clubcup", live: true, title: "Club World Cup", tag: "Every four years", d: "The Big Five's best 32 clubs in one summer tournament: every continental winner of the cycle, each region's champion, then the best by a four-year coefficient. Eight groups of four, then a 16-team knockout." },
   { id: "money", live: true, title: "Money Pyramid", tag: "Debt and deductions", d: "Promotion and relegation with the books open: TV money falls off a cliff below the top, the relegated get parachutes, owners set the wages and wages buy strength. Overspend and it's administration (12 points docked) or liquidation back to the bottom." },
+  { id: "markets", live: true, title: "NFL Markets", tag: "32 cities, 32 programs", d: "Only programs in an NFL market survive, one per city, playing as that market's team: LSU for New Orleans, Notre Dame for Chicago, Georgia for Atlanta. Alabama, Clemson and Oregon are gone. NFL divisions, a 17-game schedule and a 14-team playoff." },
   { id: "pcsa2032", title: "2032 Under the PCSA", tag: "Projection", d: "If the Protect College Sports Act becomes law: 19-team caps, the $700 million rule and what the map looks like in 2032." },
 ];
 function viewHome() {
@@ -5444,6 +5445,173 @@ document.addEventListener("click", e => {
   if (act === "reset") { ystate.cfg = yNorm({}); yApply(false); }
 });
 document.addEventListener("change", e => { if (e.target.id === "yTeamPick" && ystate) { ystate.team = e.target.value; yClubView(); } });
+// ====================== NFL Markets: only the programs in an NFL city survive ======================
+// Every NFL market keeps one college program, the biggest brand within reach of the stadium, and that program becomes the
+// market's team, playing the NFL's schedule in the NFL's divisions. Everyone else (Alabama, Clemson, Oregon...) is gone.
+const VKEY = "cfbiyki.markets.v1";
+const VDEF = { radius: 100, parity: "draft", seasons: 10 };
+let vstate = null; const VMAP = {};
+function vNorm(c) {
+  c = c && typeof c === "object" ? c : {};
+  for (const [k, v] of Object.entries(VDEF)) if (c[k] == null) c[k] = v;
+  if (![100, 200].includes(c.radius)) c.radius = 100;
+  if (!["draft", "none"].includes(c.parity)) c.parity = "draft";
+  if (![10, 20].includes(c.seasons)) c.seasons = 10;
+  return c;
+}
+// the pairing: the best program-to-market match anywhere goes first (brand against miles), one program per market;
+// a market with nobody inside the radius takes the nearest program still free
+function vMarkets(rad) {
+  if (VMAP[rad]) return VMAP[rad];
+  const used = new Set(), m = {}, left = new Set(KIDS);
+  while (left.size) { let best = null;
+    for (const o of left) for (const t of nAll()) { if (used.has(t)) continue; const mi = kMi(o, t), s = mi <= rad ? 100 * nFanV(t) - mi / 5 : -1000 - mi; if (!best || s > best.s) best = { o, t, s, mi }; }
+    m[best.o] = { t: best.t, mi: best.mi }; used.add(best.t); left.delete(best.o); }
+  const of = {}; KIDS.forEach(o => of[m[o].t] = o);
+  return (VMAP[rad] = { m, of, gone: nAll().filter(t => !used.has(t)) });
+}
+function vRun(c, seed) {
+  const R = rng(seed), M = vMarkets(c.radius), T = o => M.m[o].t, seasons = [];
+  const elo = {}; KIDS.forEach(o => elo[o] = TEAM[T(o)].elo);
+  const div = {}; KIDS.forEach(o => (div[KN[o].div] = div[KN[o].div] || []).push(o));
+  for (let k = 0; k < c.seasons; k++) {
+    const y = 2027 + k, start = { ...elo };
+    const st = {}; KIDS.forEach(o => st[o] = { w: 0, l: 0, pf: 0, pa: 0, h: 0, a: 0, opp: new Set(div[KN[o].div].filter(x => x !== o)), last: 0, dw: 0, dl: 0 });
+    const divRR = Object.values(div).map(d => lRR(R.shuffle(d.slice()))), divWeeks = [1, 4, 8, 11, 14, 16], games = [];
+    const kick = Date.UTC(y, 8, 7 + ((7 - new Date(Date.UTC(y, 8, 7)).getUTCDay()) % 7));
+    for (let w = 0; w < 17; w++) {
+      const date = kick + w * 7 * DAY, di = divWeeks.indexOf(w);
+      const pairs = di >= 0 ? divRR.flatMap(F => F.filter(x => x.wk === di).map(x => [x.h, x.v])) : zPair(R, KIDS, st, elo, { pairing: "dutch" });
+      pairs.forEach(([h, v]) => { const g = gGame(R, elo, h, v, 1); games.push({ w: w + 1, date, h, v, hs: g.sa, vs: g.sb, win: g.w, div: di >= 0 });
+        st[h].h++; st[v].a++; st[h].last = 1; st[v].last = -1; st[h].opp.add(v); st[v].opp.add(h); st[h].pf += g.sa; st[h].pa += g.sb; st[v].pf += g.sb; st[v].pa += g.sa;
+        st[g.w].w++; st[g.l].l++; if (di >= 0) { st[g.w].dw++; st[g.l].dl++; } });
+    }
+    // the playoff: four division winners and three wild cards a conference, the 1 seed waits; the Super Bowl at a neutral site
+    const pct = o => st[o].w / (st[o].w + st[o].l), cmp = (a, b) => pct(b) - pct(a) || (st[b].dw - st[b].dl) - (st[a].dw - st[a].dl) || (st[b].pf - st[b].pa) - (st[a].pf - st[a].pa) || elo[b] - elo[a];
+    const table = KIDS.slice().sort(cmp), seeds = {}, po = [], fin = {}; KIDS.forEach(o => fin[o] = 0);
+    const d1 = kick + 18 * 7 * DAY - DAY;
+    const play = (h, v, round, date, neutral) => { const g = gGame(R, elo, h, v, neutral ? 0 : 1), x = { round, date, h, v, hs: g.sa, vs: g.sb, win: g.w, n: !!neutral }; po.push(x); return x; };
+    const champs = ["AFC", "NFC"].map(cf => {
+      const dw = Object.keys(div).filter(d => d.startsWith(cf)).map(d => div[d].slice().sort(cmp)[0]).sort(cmp), wc = KIDS.filter(o => KN[o].conf === cf && !dw.includes(o)).sort(cmp).slice(0, 3), S = dw.concat(wc);
+      S.forEach((o, i) => { seeds[o] = i + 1; fin[o] = 1; });
+      const alive = [S[0]].concat([[1, 6], [2, 5], [3, 4]].map(([a, b]) => play(S[a], S[b], `${cf} Wild Card`, d1).win));
+      alive.forEach(o => fin[o] = 2); alive.sort((a, b) => seeds[a] - seeds[b]);
+      const dv = [play(alive[0], alive[3], `${cf} Divisional`, d1 + 7 * DAY), play(alive[1], alive[2], `${cf} Divisional`, d1 + 7 * DAY)].map(g => g.win).sort((a, b) => seeds[a] - seeds[b]);
+      dv.forEach(o => fin[o] = 3);
+      const cc = play(dv[0], dv[1], `${cf} Championship`, d1 + 14 * DAY).win; fin[cc] = 4; return cc;
+    });
+    const sb = play(champs[0], champs[1], "Super Bowl", d1 + 28 * DAY, true); fin[sb.win] = 5;
+    seasons.push({ year: y, st, table, seeds, po, sb, champ: sb.win, fin, games, start });
+    // the offseason: everyone drifts back toward the program's own level, plus luck; with the draft the worst records get the most help
+    const order = table.slice().reverse();   // the draft order: worst first (the playoff doesn't reorder it here)
+    KIDS.forEach(o => { elo[o] += (TEAM[T(o)].elo - elo[o]) * D.regress + 30 * R.normal(); if (c.parity === "draft") elo[o] += 70 * (0.5 - order.indexOf(o) / 31); });
+  }
+  return { seed, M, seasons };
+}
+// ---------- NFL Markets: state and views ----------
+function vInit() {
+  if (vstate) return;
+  let cfg; try { cfg = JSON.parse(localStorage.getItem(VKEY)); } catch (e) { cfg = null; }
+  cfg = vNorm(cfg); vstate = { cfg, tab: "overview", yr: 0, team: "New Orleans Saints", run: vRun(cfg, 2027) };
+}
+function vApply(keepSeed = true) {
+  vstate.cfg = vNorm(vstate.cfg);
+  try { localStorage.setItem(VKEY, JSON.stringify(vstate.cfg)); } catch (e) { /* private window */ }
+  vstate.run = vRun(vstate.cfg, keepSeed ? vstate.run.seed : 2027); vstate.yr = Math.min(vstate.yr, vstate.cfg.seasons - 1);
+  viewMarkets();
+}
+const VTABS = [["overview", "Overview"], ["markets", "The markets"], ["standings", "Standings"], ["team", "Team"], ["history", "History"]];
+const VFIN = ["", "Wild Card", "Divisional", "Conf. title game", "Super Bowl loss", "Champion"], VFS = ["", "WC", "DIV", "CC", "SB", "W"];
+const VCOL = ["transparent", "#c9d3c6", "#94b47f", "#6f9a5c", "#d0a03c", "#1d5e3a"];
+function viewMarkets(tab) {
+  vInit(); vstate.tab = tab || vstate.tab;
+  const c = vstate.cfg, run = vstate.run;
+  $("#rail").hidden = false;
+  $("#tabs").innerHTML = VTABS.map(([k, l]) => `<button role="tab" aria-selected="${k === vstate.tab}" data-vtab="${k}">${l}</button>`).join("");
+  $("#sub").textContent = `NFL Markets: one program per NFL city (within ${c.radius} miles), playing the NFL's schedule and playoff. ${run.M.gone.length} programs are gone.`;
+  $("#tally").innerHTML = `<div><b>32</b><span>Markets</span></div><div><b>${run.M.gone.length}</b><span>Gone</span></div><div><b>${c.seasons}</b><span>Seasons</span></div><div><b>${new Set(run.seasons.map(s => s.champ)).size}</b><span>Champions</span></div>`;
+  ({ overview: vOverview, markets: vMktView, standings: vStandView, team: vTeamView, history: vHistView })[vstate.tab]();
+}
+const vSeg = (name, opts, cur) => `<div class="seg" role="group">${opts.map(([k, l]) => `<button data-vset="${name}" data-vval="${k}" aria-pressed="${k === String(cur)}">${esc(l)}</button>`).join("")}</div>`;
+const vControls = () => `<div class="actions"><button class="btn" data-vact="sim">Simulate a new history</button>
+  <label class="small muted">Seed <input id="vSeed" type="number" value="${vstate.run.seed}" style="width:110px"></label><button class="btn ghost" data-vact="seed">Replay seed</button></div>`;
+const vYears = () => bPills("vyr", vstate.run.seasons.map(s => String(s.year)), vstate.yr);
+const vT = o => vstate.run.M.m[o].t;
+const vNm = o => `<span class="ncn">${tn(vT(o))}<span class="small muted" style="white-space:nowrap">${esc(KN[o].name.replace(/ [^ ]+$/, ""))}</span></span>`;
+const vNmS = o => esc(TEAM[vT(o)].name);
+function vOverview() {
+  const c = vstate.cfg, run = vstate.run;
+  const rows = run.seasons.map((s, i) => { const L = s.sb.win === s.sb.h ? s.sb.v : s.sb.h, ws = s.sb.win === s.sb.h ? s.sb.hs : s.sb.vs, ls = s.sb.win === s.sb.h ? s.sb.vs : s.sb.hs;
+    return `<tr class="click" data-vyr="${i}" data-vgo="standings"><td class="n">${s.year}</td><td>${vNm(s.champ)}</td><td class="n">${s.st[s.champ].w}-${s.st[s.champ].l}</td><td class="small">beat ${vNmS(L)} ${ws}-${ls}</td></tr>`; }).join("");
+  const titles = {}; run.seasons.forEach(s => titles[s.champ] = (titles[s.champ] || 0) + 1);
+  const bigGone = run.M.gone.slice().sort((a, b) => nFanV(b) - nFanV(a)).slice(0, 12);
+  $("#main").innerHTML = `
+  <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes replay the whole history. <button class="linkbtn" data-vact="reset">Reset to defaults</button></span></div>
+    <div class="opts">
+      <div class="opt"><span class="lab">Market reach</span>${vSeg("radius", [["100", "Local (100 miles)"], ["200", "Regional (200 miles)"]], c.radius)}
+        <div class="hint">${c.radius === 100 ? "The program has to be in the metro area: LSU for New Orleans, Notre Dame for Chicago, Georgia for Atlanta. Alabama is gone." : "Big brands can claim a city a few hours away: Alabama takes Atlanta, Ohio State Cincinnati, Texas Houston."}</div></div>
+      <div class="opt"><span class="lab">Parity</span>${vSeg("parity", [["draft", "NFL draft"], ["none", "None"]], c.parity)}
+        <div class="hint">${c.parity === "draft" ? "The worst record picks first: bad teams get the most help the next year." : "No draft: the big brands stay big."}</div></div>
+      <div class="opt"><span class="lab">Seasons</span>${vSeg("seasons", [["10", "10"], ["20", "20"]], c.seasons)}
+        <div class="hint">From 2027.</div></div>
+    </div></section>
+  ${vControls()}
+  <div class="grid2">
+    <section class="card wct"><h2>Super Bowl champions</h2><div class="tw"><table><thead><tr><th class="n">Year</th><th>Champion</th><th class="n">Record</th><th>Super Bowl</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="small muted">Most titles: ${Object.entries(titles).sort((a, b) => b[1] - a[1]).map(([o, n]) => `${vNmS(o)} ${n}`).join(", ")}.</p></section>
+    <section class="card"><h2>How it works</h2>
+      <p class="small">Each of the 32 NFL markets keeps one college program: the biggest brand within ${c.radius} miles of the stadium, with closer programs preferred. Markets claim programs best match first, so two teams in one city (the Jets and Giants, the Rams and Chargers) get two different programs. A market with nobody in range takes the nearest one left.</p>
+      <p class="small">The programs play as their market's team, in the NFL's divisions: six division games and eleven more against teams with similar records, 17 in all. Four division winners and three wild cards per conference make the playoff, the 1 seed gets a bye, and the Super Bowl is at a neutral site.</p>
+      <p class="small">Each offseason teams drift back toward the program's own strength, plus some luck${c.parity === "draft" ? ", and the draft gives the worst records the most help" : ""}.</p>
+      <p class="small"><b>Gone:</b> ${bigGone.map(t => esc(TEAM[t].name)).join(", ")} and ${run.M.gone.length - bigGone.length} more.</p></section>
+  </div>`;
+}
+function vMktView() {
+  const run = vstate.run, M = run.M, divs = {}; KIDS.forEach(o => (divs[KN[o].div] = divs[KN[o].div] || []).push(o));
+  const cards = Object.keys(divs).sort().map(d => `<section class="card wct"><h3>${d}</h3><div class="tw"><table><thead><tr><th>NFL market</th><th>Program</th><th class="n">Miles</th><th class="n">Titles</th></tr></thead><tbody>${divs[d].map(o => `<tr class="click" data-vteam="${o}"><td>${kNm(o)}</td><td>${tn(M.m[o].t)}</td><td class="n">${Math.round(M.m[o].mi)}</td><td class="n">${run.seasons.filter(s => s.champ === o).length || ""}</td></tr>`).join("")}</tbody></table></div></section>`).join("");
+  const gone = M.gone.slice().sort((a, b) => nFanV(b) - nFanV(a));
+  const near = t => KIDS.slice().sort((a, b) => kMi(a, t) - kMi(b, t))[0];
+  $("#main").innerHTML = `${vControls()}<p class="muted small">Who each market kept, and how far the campus is from the stadium. Tap a team for its history.</p><div class="ncs">${cards}</div>
+    <section class="card wct"><h2>Gone (${gone.length})</h2><p class="small muted">Every program without an NFL market, biggest fan base first, with the nearest market and who it went to instead.</p>
+      <div class="tw"><table><thead><tr><th>Program</th><th>Nearest market</th><th class="n">Miles</th><th>Market went to</th></tr></thead><tbody>${gone.slice(0, 40).map(t => { const o = near(t); return `<tr><td>${tn(t)}</td><td class="small">${esc(KN[o].name)}</td><td class="n">${Math.round(kMi(o, t))}</td><td class="small">${esc(TEAM[M.m[o].t].name)}</td></tr>`; }).join("")}</tbody></table></div>
+      ${gone.length > 40 ? `<p class="small muted">And ${gone.slice(40).map(t => esc(TEAM[t].name)).join(", ")}.</p>` : ""}</section>`;
+}
+function vStandView() {
+  const run = vstate.run, s = run.seasons[vstate.yr], st = s.st, divs = {}; KIDS.forEach(o => (divs[KN[o].div] = divs[KN[o].div] || []).push(o));
+  const cards = Object.keys(divs).sort().map(d => `<section class="card wct"><h3>${d}</h3><div class="tw"><table><thead><tr><th>Team</th><th class="n">W-L</th><th class="n">Div</th><th class="n">PD</th><th class="n">Seed</th></tr></thead><tbody>${divs[d].slice().sort((a, b) => s.table.indexOf(a) - s.table.indexOf(b)).map(o => `<tr class="click" data-vteam="${o}"><td>${vNm(o)}</td><td class="n"><b>${st[o].w}-${st[o].l}</b></td><td class="n">${st[o].dw}-${st[o].dl}</td><td class="n">${st[o].pf - st[o].pa > 0 ? "+" : ""}${st[o].pf - st[o].pa}</td><td class="n">${s.seeds[o] || ""}</td></tr>`).join("")}</tbody></table></div></section>`).join("");
+  const pg = s.po.map(g => `<tr><td class="small">${esc(g.round)}</td><td class="small nw">${fmtDate(g.date)}</td><td>${vNm(g.v)}</td><td class="n ${g.win === g.v ? "W" : ""}">${g.vs}</td><td class="small muted">${g.n ? "vs" : "@"}</td><td class="n ${g.win === g.h ? "W" : ""}">${g.hs}</td><td>${vNm(g.h)}</td></tr>`).join("");
+  $("#main").innerHTML = `${vControls()}${vYears()}<section class="card"><h2>${s.year} playoff</h2><p class="small"><span class="ncn">Super Bowl champion: ${vNm(s.champ)}</span></p><div class="tw"><table><tbody>${pg}</tbody></table></div></section>
+    <h2>${s.year} standings</h2><div class="ncs">${cards}</div>`;
+}
+function vTeamView() {
+  const run = vstate.run, o = vstate.team;
+  const rows = run.seasons.map(s => { const r = s.st[o], dv = KIDS.filter(x => KN[x].div === KN[o].div).sort((a, b) => s.table.indexOf(a) - s.table.indexOf(b)).indexOf(o) + 1;
+    return `<tr><td class="n">${s.year}</td><td class="n"><b>${r.w}-${r.l}</b></td><td class="n">${bOrd(dv)}</td><td class="n">${s.seeds[o] || "–"}</td><td class="small">${VFIN[s.fin[o]] || "Missed"}</td><td class="n">${Math.round(s.start[o])}</td></tr>`; }).join("");
+  const games = run.seasons[vstate.yr].games.filter(g => g.h === o || g.v === o);
+  $("#main").innerHTML = `${vControls()}<div class="actions"><select id="vTeamPick" aria-label="Team">${KIDS.slice().sort((a, b) => vNmS(a).localeCompare(vNmS(b))).map(x => `<option value="${x}" ${x === o ? "selected" : ""}>${vNmS(x)} (${esc(KN[x].name)})</option>`).join("")}</select></div>
+    <div class="grid2"><section class="card wct"><h2>${tn(vT(o))}</h2><p class="small muted">Playing for the ${esc(KN[o].name)} market, ${esc(KN[o].div)}. Campus ${Math.round(run.M.m[o].mi)} miles from the stadium.</p>
+      <div class="tw"><table><thead><tr><th class="n">Year</th><th class="n">W-L</th><th class="n">Div</th><th class="n">Seed</th><th>Playoff</th><th class="n">Rating</th></tr></thead><tbody>${rows}</tbody></table></div></section>
+    <section class="card wct"><h2>${run.seasons[vstate.yr].year} schedule</h2>${vYears()}<div class="tw"><table><tbody>${games.map(g => { const home = g.h === o, opp = home ? g.v : g.h, us = home ? g.hs : g.vs, them = home ? g.vs : g.hs;
+      return `<tr><td class="n small">Wk ${g.w}</td><td class="small nw">${fmtDate(g.date)}</td><td class="small muted">${home ? "vs" : "@"}</td><td>${vNm(opp)}${g.div ? ' <span class="small muted">div</span>' : ""}</td><td class="n ${g.win === o ? "W" : "L"}">${g.win === o ? "W" : "L"} ${us}-${them}</td></tr>`; }).join("")}</tbody></table></div></section></div>`;
+}
+function vHistView() {
+  const run = vstate.run, sc = o => run.seasons.reduce((a, s) => a + (s.fin[o] ? 2 ** s.fin[o] : 0) + s.st[o].w / 20, 0), ids = KIDS.slice().sort((a, b) => sc(b) - sc(a));
+  $("#main").innerHTML = `${vControls()}<p class="muted small">Every team's season: wins, shaded by how far it went in the playoff (WC wild card, DIV divisional, CC conference title game, SB Super Bowl loss, W champion).</p>
+    <div class="tw"><table><thead><tr><th>Team</th>${run.seasons.map(s => `<th class="n">${String(s.year).slice(2)}</th>`).join("")}<th class="n">Titles</th></tr></thead><tbody>${ids.map(o => `<tr class="click" data-vteam="${o}"><td style="white-space:nowrap">${vNm(o)}</td>${run.seasons.map(s => { const f = s.fin[o]; return `<td class="n" style="background:${VCOL[f]};color:${f >= 4 ? "#fff" : "var(--ink)"};font-size:11px" title="${VFIN[f] || "Missed"}">${s.st[o].w}${f ? " " + VFS[f] : ""}</td>`; }).join("")}<td class="n">${run.seasons.filter(s => s.champ === o).length || ""}</td></tr>`).join("")}</tbody></table></div>`;
+}
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-vtab],[data-vact],[data-vset],[data-vyr],[data-vteam]"); if (!t || !vstate) return;
+  if (t.dataset.vtab) { location.hash = "#markets/" + t.dataset.vtab; return; }
+  if (t.dataset.vyr != null) { vstate.yr = +t.dataset.vyr; if (t.dataset.vgo) location.hash = "#markets/" + t.dataset.vgo; else viewMarkets(); return; }
+  if (t.dataset.vteam) { vstate.team = t.dataset.vteam; location.hash = "#markets/team"; return; }
+  const c = vstate.cfg;
+  if (t.dataset.vset) { const k = t.dataset.vset, v = t.dataset.vval; c[k] = k === "parity" ? v : +v; vApply(); return; }
+  const act = t.dataset.vact;
+  if (act === "sim") { vstate.run = vRun(c, (Math.random() * 1e9) | 0); viewMarkets(); }
+  if (act === "seed") { const v = parseInt($("#vSeed").value, 10); if (Number.isFinite(v)) { vstate.run = vRun(c, v); viewMarkets(); } }
+  if (act === "reset") { vstate.cfg = vNorm({}); vApply(false); }
+});
+document.addEventListener("change", e => { if (e.target.id === "vTeamPick" && vstate) { vstate.team = e.target.value; vTeamView(); } });
 function route() {
   const [page, tab] = location.hash.replace(/^#/, "").split("/");
   if (page === "independent") viewIndependent(TABS.some(t => t[0] === tab) ? tab : "overview");
@@ -5457,6 +5625,7 @@ function route() {
   else if (page === "farm") viewFarm(KTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (page === "clubcup") viewCWC(XTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (page === "money") viewMoney(YTABS.some(t => t[0] === tab) ? tab : "overview");
+  else if (page === "markets") viewMarkets(VTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (MSCN[page]) { mScenario(page); viewMega(MTABS.some(t => t[0] === tab) ? tab : "overview"); }
   else viewHome();
   window.scrollTo(0, 0);
