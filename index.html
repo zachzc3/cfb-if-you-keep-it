@@ -858,6 +858,7 @@ const SCENARIOS = [
   { id: "swiss", live: true, title: "Swiss-System Season", tag: "No fixed schedule", d: "No conferences and no schedule set in advance: every Saturday teams play someone with the same record they haven't met, like the Champions League's league phase. After 12 rounds one table seeds a 24-team playoff." },
   { id: "pro", live: true, title: "Pro Contracts", tag: "Payrolls and free agency", d: "Programs run like pro franchises: 53-man rosters of players on contracts with years, salary and guaranteed money. Every offseason brings re-signings, cuts, a rookie draft and free agency. Hard cap, soft cap with a luxury tax, or no cap at all." },
   { id: "farm", live: true, title: "NFL Farm System", tag: "Minor-league style", d: "Every NFL club partners with 2 or 3 big programs near it: Triple-A, Double-A, Single-A. Players belong to the NFL organization; the draft stocks the farm, camp sorts the levels, and injuries set off call-up chains all the way up." },
+  { id: "clubcup", live: true, title: "Club World Cup", tag: "Every four years", d: "The Big Five's best 32 clubs in one summer tournament: every continental winner of the cycle, each region's champion, then the best by a four-year coefficient. Eight groups of four, then a 16-team knockout." },
   { id: "pcsa2032", title: "2032 Under the PCSA", tag: "Projection", d: "If the Protect College Sports Act becomes law: 19-team caps, the $700 million rule and what the map looks like in 2032." },
 ];
 function viewHome() {
@@ -5046,6 +5047,188 @@ document.addEventListener("click", e => {
   if (act === "reset") { kstate.cfg = kNorm({}); kApply(false); }
 });
 document.addEventListener("change", e => { if (e.target.id === "kOrgPick" && kstate) { kstate.org = e.target.value; kOrgView(); } });
+// ====================== Club World Cup: the Big Five's best clubs in one summer tournament ======================
+// Runs a Big Five history (five regional leagues, cups and three continental competitions) and, every four years (or every
+// summer), invites 32 clubs: every continental winner of the cycle, each region's latest champion, then the best clubs by a
+// four-year coefficient. Eight groups of four, then a 16-team knockout, like FIFA's 2025 Club World Cup.
+const XKEY = "cfbiyki.cwc.v1";
+const XDEF = { freq: 4, divs: 2, editions: 3, size: 32 };
+const XHOST = ["MetLife Stadium, East Rutherford, NJ", "AT&T Stadium, Arlington, TX", "SoFi Stadium, Inglewood, CA", "Hard Rock Stadium, Miami Gardens, FL", "Lincoln Financial Field, Philadelphia, PA"];
+const XFIN = ["Didn't play", "Group stage", "Round of 16", "Quarterfinals", "Semifinals", "Runner-up", "Champion"];
+const XFS = ["", "G", "16", "QF", "SF", "RU", "W"];
+const XCOL = ["transparent", "#c9d3c6", "#94b47f", "#6f9a5c", "#d0a03c", "#3f7f52", "#1d5e3a"];
+let xstate = null;
+function xNorm(c) {
+  c = c && typeof c === "object" ? c : {};
+  for (const [k, v] of Object.entries(XDEF)) if (c[k] == null) c[k] = v;
+  if (![1, 4].includes(c.freq)) c.freq = 4;
+  if (![2, 3].includes(c.divs)) c.divs = 2;
+  if (![1, 3, 5].includes(c.editions)) c.editions = 3;
+  if (![16, 32].includes(c.size)) c.size = 32;
+  return c;
+}
+// a season's coefficient points: how far a club went in Europe-style competition, plus its league and cup
+function xPoints(ss) {
+  const P = {}, add = (t, v, why) => { if (!t) return; (P[t] = P[t] || { pts: 0, why: [] }).pts += v; if (why) P[t].why.push(why); };
+  const W = { nl: [4, 4, 4, 6], al: [3, 3, 3, 4], wl: [2, 2, 2, 3] };
+  ss.cont.forEach(C => { const w = W[C.id];
+    C.qf.forEach(T => { add(T.a, w[0]); add(T.b, w[0]); });
+    C.sf.forEach(T => { add(T.a, w[1]); add(T.b, w[1]); });
+    add(C.fin.a, w[2]); add(C.fin.b, w[2]); add(C.champ, w[3], `${C.name} winner`); });
+  ss.tab.forEach(ds => { const T = ds[0].table; T.forEach((t, i) => add(t, [6, 4, 3, 2][i] ?? 1, i === 0 ? "league title" : null)); });
+  ss.cups.forEach(cu => { add(cu.champ, 3, "cup"); const F = cu.rounds[cu.rounds.length - 1][0]; if (F) add(F.w === F.h ? F.v : F.h, 1); });
+  return P;
+}
+function xDraw(R, field, coef, regOf, NG) {
+  const ord = field.slice().sort((a, b) => coef[b] - coef[a]), pots = [0, 1, 2, 3].map(i => ord.slice(i * NG, i * NG + NG));
+  const cnt = {}; field.forEach(t => cnt[regOf[t]] = (cnt[regOf[t]] || 0) + 1); const cap = r => Math.ceil(cnt[r] / NG);
+  for (let at = 0; at < 400; at++) {
+    const G = Array.from({ length: NG }, () => []), rc = Array.from({ length: NG }, () => ({})); let ok = true;
+    for (let p = 0; p < 4 && ok; p++) {
+      const pool = R.shuffle(pots[p].slice()).sort((a, b) => cnt[regOf[b]] - cnt[regOf[a]]); let steps = 0;
+      const asg = k => { if (k === pool.length) return true; if (++steps > 4000) return false; const t = pool[k], r = regOf[t];
+        for (const gi of R.shuffle([...Array(NG).keys()])) { if (G[gi].length !== p || (rc[gi][r] || 0) >= cap(r)) continue; G[gi].push(t); rc[gi][r] = (rc[gi][r] || 0) + 1; if (asg(k + 1)) return true; G[gi].pop(); rc[gi][r]--; }
+        return false; };
+      if (!asg(0)) ok = false;
+    }
+    if (ok) return { pots, groups: G };
+  }
+  throw new Error("club world cup draw");
+}
+function xRun(c, seed) {
+  const bc = bNorm({ divs: c.divs }); bc.seasons = c.freq * c.editions;
+  const big = bRun(bc, seed), R = rng(seed * 7 + 3), eds = [];
+  const pts = big.seasons.map(xPoints);
+  for (let e = 0; e < c.editions; e++) {
+    const s1 = (e + 1) * c.freq - 1, s0 = s1 - c.freq + 1, ss = big.seasons[s1], y = ss.year + 1, elo = { ...ss.end }, regOf = {};
+    Object.entries(big.at[s1]).forEach(([t, w]) => regOf[t] = w.r);
+    const coef = {}, why = {}; big.pool.forEach(t => { coef[t] = 0; why[t] = []; });
+    for (let s = s0; s <= s1; s++) Object.entries(pts[s]).forEach(([t, x]) => { coef[t] += x.pts; x.why.forEach(w => why[t].push(`${big.seasons[s].year} ${w}`)); });
+    // who's in: continental winners of the cycle, each region's latest champion, then the coefficient (at most a fair share per region)
+    const N = c.size, field = [], path = {}, put = (t, p) => { if (t && !path[t] && field.length < N) { field.push(t); path[t] = p; } };
+    for (let s = s0; s <= s1; s++) big.seasons[s].cont.forEach(C => put(C.champ, `${big.seasons[s].year} ${C.name} winner`));
+    ss.champs.forEach((t, r) => put(t, `${ss.year} ${BREGS[r][0]} champion`));
+    if (c.freq === 1) ss.cups.forEach((cu, r) => put(cu.champ, `${ss.year} ${BREGS[r][0]} Cup winner`));
+    const capR = Math.ceil(N / 5) + 1, inR = r => field.filter(t => regOf[t] === r).length;
+    big.pool.slice().sort((a, b) => coef[b] - coef[a] || elo[b] - elo[a]).forEach(t => { if (field.length < N && !path[t] && inR(regOf[t]) < capR) put(t, "Coefficient"); });
+    const NG = N / 4, draw = xDraw(R, field, coef, regOf, NG), host = XHOST[e % XHOST.length], games = [];
+    const d0 = Date.UTC(y, 5, 14), gg = [];
+    draw.groups.forEach((g, gi) => [[0, 1, 2, 3], [0, 2, 1, 3], [0, 3, 1, 2]].forEach(([a, b, x, z], md) => [[a, b], [x, z]].forEach(([i, j]) => {
+      const q = bGame(R, elo, g[i], g[j], 0), gm = { date: d0 + (md * 5 + (gi % 4)) * DAY, grp: gi, h: g[i], v: g[j], hs: q.sa, vs: q.sb, w: q.w }; gg.push(gm); games.push(gm); })));
+    const tables = draw.groups.map((g, gi) => {
+      const r = {}; g.forEach(t => r[t] = { t, w: 0, l: 0, d: 0, pf: 0, pa: 0, pts: 0 });
+      gg.filter(x => x.grp === gi).forEach(x => { const H = r[x.h], V = r[x.v]; H.pf += x.hs; H.pa += x.vs; V.pf += x.vs; V.pa += x.hs; if (x.w === x.h) { H.w++; V.l++; H.pts += 3; } else if (x.w === x.v) { V.w++; H.l++; V.pts += 3; } else { H.d++; V.d++; H.pts++; V.pts++; } });
+      return g.map(t => r[t]).sort((a, b) => b.pts - a.pts || (b.pf - b.pa) - (a.pf - a.pa) || b.pf - a.pf || elo[b.t] - elo[a.t]);
+    });
+    const L = "ABCDEFGH", at = s => tables[L.indexOf(s[0])][+s[1] - 1].t;
+    const slots = N === 32 ? ["A1", "B2", "C1", "D2", "E1", "F2", "G1", "H2", "B1", "A2", "D1", "C2", "F1", "E2", "H1", "G2"] : ["A1", "B2", "C1", "D2", "B1", "A2", "D1", "C2"];
+    const lab = {}; slots.forEach(s => lab[at(s)] = s);
+    const RN = N === 32 ? ["Round of 16", "Quarterfinals", "Semifinals", "Final"] : ["Quarterfinals", "Semifinals", "Final"];
+    const fin = {}; big.pool.forEach(t => fin[t] = 0); field.forEach(t => fin[t] = 1);
+    const LV = N === 32 ? [2, 3, 4] : [3, 4];
+    let cur = slots.map(at); const ko = [];
+    RN.forEach((nm, ri) => { const rnd = [];
+      for (let m = 0; m < cur.length / 2; m++) { const h = cur[2 * m], v = cur[2 * m + 1], q = bGame(R, elo, h, v, 0), gm = { date: Date.UTC(y, 6, 1) + (ri * 5 + Math.floor(m / 2)) * DAY, round: nm, h, v, hs: q.sa, vs: q.sb, w: q.w, site: ri === RN.length - 1 ? host : "" };
+        if (!q.w) { const o = bOT(R, elo, h, v); gm.et = [o.ea, o.eb]; gm.ot = o.n; gm.w = o.ea > o.eb ? h : v; }
+        rnd.push(gm); games.push(gm); if (ri < RN.length - 1) fin[gm.w === h ? v : h] = LV[ri]; }
+      ko.push(rnd); cur = rnd.map(g => g.w); });
+    const F = ko[ko.length - 1][0]; fin[F.w] = 6; fin[F.w === F.h ? F.v : F.h] = 5;
+    eds.push({ e, year: y, s0, s1, field, path, coef, why, regOf, draw, tables, lab, ko, final: F, champ: F.w, fin, host, games, elo });
+  }
+  return { seed, big, eds };
+}
+// ---------- Club World Cup: state and views ----------
+function xInit() {
+  if (xstate) return;
+  let cfg; try { cfg = JSON.parse(localStorage.getItem(XKEY)); } catch (e) { cfg = null; }
+  cfg = xNorm(cfg); xstate = { cfg, tab: "overview", ed: 0, run: xRun(cfg, 2027) };
+}
+function xApply(keepSeed = true) {
+  xstate.cfg = xNorm(xstate.cfg);
+  try { localStorage.setItem(XKEY, JSON.stringify(xstate.cfg)); } catch (e) { /* private window */ }
+  xstate.run = xRun(xstate.cfg, keepSeed ? xstate.run.seed : 2027); xstate.ed = Math.min(xstate.ed, xstate.cfg.editions - 1);
+  viewCWC();
+}
+const XTABS = [["overview", "Overview"], ["qualifying", "Who's in"], ["tournament", "Tournament"], ["history", "History"]];
+function viewCWC(tab) {
+  xInit(); xstate.tab = tab || xstate.tab;
+  const c = xstate.cfg, run = xstate.run;
+  $("#rail").hidden = false;
+  $("#tabs").innerHTML = XTABS.map(([k, l]) => `<button role="tab" aria-selected="${k === xstate.tab}" data-xtab="${k}">${l}</button>`).join("");
+  $("#sub").textContent = `Club World Cup: the Big Five's best ${c.size} clubs ${c.freq === 4 ? "every four years" : "every summer"} (${run.eds.map(e => e.year).join(", ")}), from a ${run.big.pool.length}-club, ${c.divs}-division Big Five.`;
+  $("#tally").innerHTML = `<div><b>${run.big.pool.length}</b><span>Clubs</span></div><div><b>5</b><span>Regions</span></div><div><b>${c.size}</b><span>In the cup</span></div><div><b>${c.editions}</b><span>Editions</span></div>`;
+  ({ overview: xOverview, qualifying: xQualView, tournament: xCupView, history: xHistView })[xstate.tab]();
+}
+const xSeg = (name, opts, cur) => `<div class="seg" role="group">${opts.map(([k, l]) => `<button data-xset="${name}" data-xval="${k}" aria-pressed="${k === String(cur)}">${esc(l)}</button>`).join("")}</div>`;
+const xControls = () => `<div class="actions"><button class="btn" data-xact="sim">Simulate a new history</button>
+  <label class="small muted">Seed <input id="xSeed" type="number" value="${xstate.run.seed}" style="width:110px"></label><button class="btn ghost" data-xact="seed">Replay seed</button></div>`;
+const xEds = () => xstate.run.eds.length > 1 ? bPills("xed", xstate.run.eds.map(e => `${e.year}`), xstate.ed) : "";
+const xNm = t => esc(TEAM[t].name);
+const xReg = (e, t) => BREGS[e.regOf[t]][0];
+function xOverview() {
+  const c = xstate.cfg, run = xstate.run;
+  const rows = run.eds.map((e, i) => { const F = e.final, o = F.w === F.h ? F.v : F.h;
+    return `<tr class="click" data-xed="${i}" data-xgo="tournament"><td class="n">${e.year}</td><td>${tn(e.champ)}<div class="small muted">${esc(xReg(e, e.champ))}</div></td><td class="small">beat ${xNm(o)} ${bTot(F, F.w)}-${bTot(F, o)}${bOTn(F)}</td><td class="small muted">${esc(e.host)}</td></tr>`; }).join("");
+  const byReg = {}; run.eds.forEach(e => { const r = xReg(e, e.champ); byReg[r] = (byReg[r] || 0) + 1; });
+  $("#main").innerHTML = `
+  <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes replay the whole history. <button class="linkbtn" data-xact="reset">Reset to defaults</button></span></div>
+    <div class="opts">
+      <div class="opt"><span class="lab">How often</span>${xSeg("freq", [["4", "Every four years"], ["1", "Every summer"]], c.freq)}
+        <div class="hint">${c.freq === 4 ? "Like FIFA's: four Big Five seasons decide each field." : "One season decides each field, so the league and cup winners are in too."}</div></div>
+      <div class="opt"><span class="lab">Field</span>${xSeg("size", [["32", "32 clubs"], ["16", "16 clubs"]], c.size)}
+        <div class="hint">${c.size === 32 ? "8 groups of 4, then a round of 16." : "4 groups of 4, then quarterfinals."}</div></div>
+      <div class="opt"><span class="lab">Big Five</span>${xSeg("divs", [["2", "2 divisions (80)"], ["3", "3 divisions (120)"]], c.divs)}
+        <div class="hint">The leagues the clubs come from; the Big Five scenario has the details.</div></div>
+      <div class="opt"><span class="lab">Editions</span>${xSeg("editions", [["1", "1"], ["3", "3"], ["5", "5"]], c.editions)}
+        <div class="hint">${c.freq * c.editions} Big Five seasons.</div></div>
+    </div></section>
+  ${xControls()}
+  <div class="grid2">
+    <section class="card"><h2>Champions</h2><div class="tw"><table><thead><tr><th class="n">Year</th><th>Champion</th><th>Final</th><th>Venue</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="small muted">Titles by region: ${Object.entries(byReg).sort((a, b) => b[1] - a[1]).map(([r, n]) => `${r} ${n}`).join(", ")}.</p></section>
+    <section class="card"><h2>How it works</h2>
+      <p class="small">The Big Five runs underneath: five regional leagues (${BREGS.map(x => x[0]).join(", ")}), each with ${c.divs} divisions of 8, promotion and relegation, an FA Cup-style cup, and the National, American and Washington Leagues across regions.</p>
+      <p class="small">${c.freq === 4 ? "Every four years" : "Every summer"} ${c.size} clubs are invited, in order: every National, American and Washington League winner of the ${c.freq === 4 ? "four seasons" : "season"}, each region's latest champion${c.freq === 1 ? ", each cup winner" : ""}, then the best clubs by coefficient, at most ${Math.ceil(c.size / 5) + 1} from one region.</p>
+      <p class="small">The coefficient adds up each season: points for every round reached in the continental competitions (the National League counts most), for the league finish (6 for a title, down to 1) and the cup (3 for winning it).</p>
+      <p class="small">The draw puts the clubs in four pots by coefficient, keeping clubs from the same region apart where it can. Groups are one game each at neutral sites, 3 points a win and 1 a tie; the top two go through. Knockouts are one game; level after four quarters goes to overtime. It's a summer tournament: it doesn't change the leagues.</p></section>
+  </div>`;
+}
+function xQualView() {
+  const run = xstate.run, e = run.eds[xstate.ed];
+  const rows = e.field.slice().sort((a, b) => e.coef[b] - e.coef[a]).map((t, i) => `<tr><td class="n">${i + 1}</td><td>${tn(t)}</td><td class="small">${esc(xReg(e, t))}</td><td class="small">${esc(e.path[t])}</td><td class="n"><b>${e.coef[t]}</b></td><td class="small muted" style="white-space:normal;min-width:240px">${esc(e.why[t].join(", "))}</td><td class="small">${XFIN[e.fin[t]]}</td></tr>`).join("");
+  const out = run.big.pool.filter(t => !e.path[t]).sort((a, b) => e.coef[b] - e.coef[a]).slice(0, 10);
+  $("#main").innerHTML = `${xControls()}${xEds()}<p class="muted small">The ${e.year} field: ${run.big.seasons[e.s0].year}${e.s1 > e.s0 ? `-${run.big.seasons[e.s1].year}` : ""} results. Coefficient = points over those seasons.</p>
+    <section class="card wct"><div class="tw"><table><thead><tr><th class="n">#</th><th>Club</th><th>Region</th><th>Way in</th><th class="n">Coef</th><th>Honors</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table></div></section>
+    <section class="card"><h3>Just missed</h3><p class="small">${out.map(t => `${xNm(t)} (${xReg(e, t)}, ${e.coef[t]})`).join(" · ")}</p></section>`;
+}
+function xCupView() {
+  const run = xstate.run, e = run.eds[xstate.ed], ko = e.ko, top = ko.length - 1, F = e.final, o = F.w === F.h ? F.v : F.h;
+  const node = (ri, m) => { const g = ko[ri][m]; return { rows: [g.h, g.v].map(t => ({ t, seed: ri === 0 ? e.lab[t] : null, sc: bTot(g, t), win: g.w === t })), note: `${g.round} · ${fmtDate(g.date)}${g.ot ? " ·" + bOTn(g) : ""}${g.site ? " · " + esc(g.site) : ""}`, kids: ri ? [node(ri - 1, 2 * m), node(ri - 1, 2 * m + 1)] : [] }; };
+  const adv = t => { const T = e.tables.find(x => x.some(r => r.t === t)); return T.findIndex(r => r.t === t) < 2 ? '<span class="chip">Through</span>' : ""; };
+  $("#main").innerHTML = `${xControls()}${xEds()}
+    <section class="card"><h2>${e.year} Club World Cup</h2><p class="small"><span class="ncn">Champion: ${tn(e.champ)}</span> <span class="muted">· ${esc(xReg(e, e.champ))} · beat ${xNm(o)} ${bTot(F, F.w)}-${bTot(F, o)}${bOTn(F)} at ${esc(e.host)}</span></p>
+      <div class="bk">${bTree(node(top, 0), 200)}</div><p class="small muted">A1 = winner of Group A, B2 = runner-up of Group B. One game at neutral sites; overtime if level.</p></section>
+    <h2>Groups</h2><p class="small muted">Drawn from four pots by coefficient. 3 points a win, 1 a tie; the top two go through.</p>
+    <div class="grid2">${e.tables.map((T, gi) => `<section class="card wct"><h3>Group ${"ABCDEFGH"[gi]}</h3><div class="tw"><table><thead><tr><th class="n">#</th><th>Club</th><th>Region</th><th class="n">W-L-T</th><th class="n">Pts</th><th class="n">PD</th></tr></thead><tbody>${T.map((r, i) => `<tr><td class="n">${i + 1}</td><td><span class="ncn">${tn(r.t)}${adv(r.t)}</span></td><td class="small">${esc(xReg(e, r.t))}</td><td class="n">${r.w}-${r.l}-${r.d}</td><td class="n"><b>${r.pts}</b></td><td class="n">${r.pf - r.pa > 0 ? "+" : ""}${r.pf - r.pa}</td></tr>`).join("")}</tbody></table></div></section>`).join("")}</div>`;
+}
+function xHistView() {
+  const run = xstate.run, ids = run.big.pool.filter(t => run.eds.some(e => e.fin[t]));
+  const sc = t => run.eds.reduce((a, e) => a + (e.fin[t] ? 2 ** e.fin[t] : 0), 0);
+  ids.sort((a, b) => sc(b) - sc(a) || TEAM[b].elo - TEAM[a].elo);
+  $("#main").innerHTML = `${xControls()}<p class="muted small">Every club that played a Club World Cup and how far it went (G group stage, 16 round of 16, QF, SF, RU runner-up, W champion).</p>
+    <div class="tw"><table><thead><tr><th>Club</th>${run.eds.map(e => `<th class="n">${e.year}</th>`).join("")}<th class="n">Apps</th></tr></thead><tbody>${ids.map(t => `<tr><td style="white-space:nowrap">${tn(t)}</td>${run.eds.map(e => { const lv = e.fin[t]; return `<td class="n" style="background:${XCOL[lv]};color:${lv >= 5 ? "#fff" : "var(--ink)"};font-size:12px">${XFS[lv] || "–"}</td>`; }).join("")}<td class="n">${run.eds.filter(e => e.fin[t]).length}</td></tr>`).join("")}</tbody></table></div>`;
+}
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-xtab],[data-xact],[data-xset],[data-xed]"); if (!t || !xstate) return;
+  if (t.dataset.xtab) { location.hash = "#clubcup/" + t.dataset.xtab; return; }
+  if (t.dataset.xed != null) { xstate.ed = +t.dataset.xed; if (t.dataset.xgo) location.hash = "#clubcup/" + t.dataset.xgo; else viewCWC(); return; }
+  const c = xstate.cfg;
+  if (t.dataset.xset) { c[t.dataset.xset] = +t.dataset.xval; xApply(); return; }
+  const act = t.dataset.xact;
+  if (act === "sim") { xstate.run = xRun(c, (Math.random() * 1e9) | 0); viewCWC(); }
+  if (act === "seed") { const v = parseInt($("#xSeed").value, 10); if (Number.isFinite(v)) { xstate.run = xRun(c, v); viewCWC(); } }
+  if (act === "reset") { xstate.cfg = xNorm({}); xApply(false); }
+});
 function route() {
   const [page, tab] = location.hash.replace(/^#/, "").split("/");
   if (page === "independent") viewIndependent(TABS.some(t => t[0] === tab) ? tab : "overview");
@@ -5057,6 +5240,7 @@ function route() {
   else if (page === "swiss") viewSwiss(ZTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (page === "pro") viewPro(QTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (page === "farm") viewFarm(KTABS.some(t => t[0] === tab) ? tab : "overview");
+  else if (page === "clubcup") viewCWC(XTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (MSCN[page]) { mScenario(page); viewMega(MTABS.some(t => t[0] === tab) ? tab : "overview"); }
   else viewHome();
   window.scrollTo(0, 0);
