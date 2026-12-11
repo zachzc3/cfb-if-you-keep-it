@@ -301,24 +301,52 @@ FCSL = [{"id": fcs_id.get(n, "fcs-" + n.lower().replace(" ", "-").replace("&", "
          "logo": os.path.exists(os.path.join(SRC, "logos", f"{fcs_id.get(n, 'x')}.png"))} for n, (c, st, la, lo) in FCS.items()]
 D = {(a, b): miles(T[a]["lat"], T[a]["lon"], T[b]["lat"], T[b]["lon"]) for a in IDS for b in IDS}
 key = lambda a, b: frozenset((a, b))
-RIV = {}
-for a, b, n, w, cur in RIVALRIES:
-    assert a in BYNAME and b in BYNAME, (a, b)
-    RIV[key(BYNAME[a], BYNAME[b])] = (w, n, cur)
+# ---------- rivalries: fan intensity from KnowRivalry, names and series from the Cross-Era Simulator ----------
+# Intensity = rivalry points both fan bases give each other in the KnowRivalry survey (each fan splits 100 points
+# among their rivals), so 0-200. The hand list above adds names and dormant rivalries the survey may not cover.
+ALLBY = {**BYNAME, **{g["name"]: g["id"] for g in G6}}
+ALL = set(IDS) | {g["id"] for g in G6}
+kr, rvj = load("knowrivalry.json"), load("rivalries.json")
+INT = {}
+for t, lst in kr["t"].items():
+    for o, x, y, tot in lst:
+        if t in ALL and o in ALL and t != o: INT[key(t, o)] = max(INT.get(key(t, o), 0), tot)
+NAMES = {}
+for a, b, n, *_ in RIVALRIES + G6_RIVALRIES:
+    assert a in ALLBY and b in ALLBY, (a, b)
+    NAMES[key(ALLBY[a], ALLBY[b])] = n
+for n, a, b in rvj["rivalries"]:
+    if a in ALL and b in ALL: NAMES[key(a, b)] = n.replace("–", "-")   # the simulator's hand-picked names win
+PAIRS = set(NAMES) | {k for k, v in INT.items() if v >= 10}
+SER = collections.defaultdict(lambda: [0, 0, 0, None, None])   # per sorted pair: wins of first team, wins of second, ties, first met, last met
+for g in hist["games"]:
+    k = key(g[2], g[3])
+    if k not in PAIRS: continue
+    lo_id = min(g[2], g[3]); x = SER[k]
+    if g[4] == g[5]: x[2] += 1
+    elif (g[4] > g[5]) == (g[2] == lo_id): x[0] += 1
+    else: x[1] += 1
+    x[3] = g[0] if x[3] is None else min(x[3], g[0]); x[4] = g[0] if x[4] is None else max(x[4], g[0])
 
-# ---------- 1. protected heritage rivals: real rivalries, up to 3 per team ----------
-cand = [tuple(sorted(k)) for k, (w, n, cur) in RIV.items() if w >= 4]
+# ---------- 1. default protected rivals: the most intense rivalries, up to 3 per power team ----------
+cand = [tuple(sorted(k)) for k in PAIRS if k <= set(IDS) and INT.get(k, 0) >= 20]
 m = pulp.LpProblem("prot", pulp.LpMaximize)
 z = {e: pulp.LpVariable(f"z{k}", cat="Binary") for k, e in enumerate(cand)}
 for t in IDS: m += pulp.lpSum(z[e] for e in cand if t in e) <= 3
-m += pulp.lpSum(RIV[key(*e)][0] ** 2 * z[e] for e in cand)
+m += pulp.lpSum(INT[key(*e)] ** 2 * z[e] for e in cand)
 solve(m, "protected")
 PROT = [e for e in cand if z[e].value() > 0.5]
 NPROT = {t: sum(1 for e in PROT if t in e) for t in IDS}
 PK = {key(*e) for e in PROT}
+army_navy = key(ALLBY["Army"], ALLBY["Navy"])
+RIVOUT = []
+for k in sorted(PAIRS, key=lambda k: (-INT.get(k, 0), NAMES.get(k, ""))):
+    a, b = sorted(k); x = SER[k]
+    g6 = not k <= set(IDS)
+    RIVOUT.append({"a": a, "b": b, "name": NAMES.get(k) or f"{(T.get(a) or next(g for g in G6 if g['id'] == a))['name']}-{(T.get(b) or next(g for g in G6 if g['id'] == b))['name']}",
+                   "w": round(INT.get(k, 0)), "kr": k in INT, "cur": int(x[4] == 2026), "ser": x[:3], "first": x[3], "last": x[4],
+                   "protected": (k in PK) if not g6 else (INT.get(k, 0) >= 100 or k == army_navy), **({"g6": True} if g6 else {})})
 
-ALLBY = {**BYNAME, **{g["name"]: g["id"] for g in G6}}
-for a, b, *_ in G6_RIVALRIES: assert a in ALLBY and b in ALLBY, (a, b)
 # ---------- write data/independent.js and copy logos ----------
 out = {
     "year": YEAR, "built": dt.date.today().isoformat(), "hfa": HFA, "g6elo": G6ELO, "regress": REGRESS,
@@ -326,9 +354,7 @@ out = {
     "teams": TEAMS,
     "rank26": {t: r + 1 for r, t in enumerate(sorted(IDS + [g["id"] for g in G6], key=lambda t: -(T[t]["elo26"] if t in T else next(g["elo26"] + G6SHIFT for g in G6 if g["id"] == t))))},
     "g6": G6, "fcs": FCSL, "fcsElo": FCSELO, "g6shift": G6SHIFT, "rates": {"g6": round(G6RATE, 3), "fcs": round(FCSRATE, 3), "fcsGames": len(fcsres)},
-    "rivalries": [{"a": BYNAME[a], "b": BYNAME[b], "name": n, "w": w, "cur": cur,
-                   "protected": key(BYNAME[a], BYNAME[b]) in PK} for a, b, n, w, cur in RIVALRIES]
-                 + [{"a": ALLBY[a], "b": ALLBY[b], "name": n, "w": w, "cur": cur, "protected": w >= 8, "g6": True} for a, b, n, w, cur in G6_RIVALRIES],
+    "rivalries": RIVOUT, "krSrc": "KnowRivalry fan survey (knowrivalry.com), via the Cross-Era Simulator",
     "bowls": BOWLS,
     # every 2026 meeting between two of the 68, for the no-rematch rule on bowls and kickoff games ("a|b", same order as the site's pairKey)
     "played26": sorted({"|".join(sorted((g[2], g[3]))) for g in hist["games"] if g[0] == 2026 and (g[2] in conf_of or g[2] in g6_conf) and (g[3] in conf_of or g[3] in g6_conf)}),
@@ -343,7 +369,7 @@ os.makedirs(os.path.join(OUT, "logos"), exist_ok=True)
 for t in IDS + [g["id"] for g in G6] + [f["id"] for f in FCSL if f["logo"]]:
     srcl = os.path.join(SRC, "logos", f"{t}.png")
     if os.path.exists(srcl): shutil.copyfile(srcl, os.path.join(OUT, "logos", f"{t}.png"))
-lost = [n for a, b, n, w, cur in RIVALRIES if w == 10 and key(BYNAME[a], BYNAME[b]) not in PK]
+lost = [r["name"] for r in RIVOUT if r["w"] >= 100 and not r["protected"] and "g6" not in r]
 print(f"teams {len(IDS)} | protected {len(PROT)} {dict(collections.Counter(NPROT.values()))} | iconic unprotected {lost} | G6 Elo {G6ELO}")
 print(f"calibration: {PTS:.1f} Elo per point, result spread {SD:.1f} pts, from {NCAL} home games ({len(gaps)} power vs G6)")
 print(f"G6: {len(G6)} teams, shift {G6SHIFT} | FCS: {len(FCSL)} schools, rating {FCSELO} (power teams won {FCSRATE:.1%} of {len(fcsres)} home games)")

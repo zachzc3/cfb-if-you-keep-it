@@ -325,7 +325,7 @@ function saveCfg(c) { try { localStorage.setItem(CFG_KEY, JSON.stringify(c)); } 
 function rivalsOf(cfg) {
   const base = D.rivalries.map(r => ({ ...r, key: pairKey(r.a, r.b), custom: false, deflt: r.protected }));
   const have = new Set(base.map(r => r.key));
-  const extra = cfg.custom.filter(r => !have.has(pairKey(r.a, r.b))).map(r => ({ a: r.a, b: r.b, name: r.name || `${TEAM[r.a].name}-${TEAM[r.b].name}`, w: 6, cur: 0, key: pairKey(r.a, r.b), custom: true, deflt: true }));
+  const extra = cfg.custom.filter(r => !have.has(pairKey(r.a, r.b))).map(r => ({ a: r.a, b: r.b, name: r.name || `${TEAM[r.a].name}-${TEAM[r.b].name}`, w: 0, kr: false, ser: null, cur: 0, key: pairKey(r.a, r.b), custom: true, deflt: true }));
   return base.concat(extra).filter(r => FIELD.has(r.a) && FIELD.has(r.b)).map(r => ({ ...r, protected: r.key in cfg.override ? !!cfg.override[r.key] : r.deflt, picked: r.custom || cfg.override[r.key] === true }));
 }
 
@@ -511,6 +511,8 @@ function buildSchedule(cfg, attempt = 0) {
   openers.forEach(o => o.wk += OFF);   // a 14-game season puts an extra week in front
   const openerWk = {}; openers.forEach(o => { openerWk[o.a] = o.wk; openerWk[o.b] = o.wk; });
   const taken = new Set(openers.map(o => pairKey(o.a, o.b)));   // pairs already meeting before the main weeks
+  // The Presidents Cup is always its two teams' first game: any week before it (Week 0 of a 14-game season) is a bye for them
+  const pcG = openers.find(o => o.site === "Presidents Cup"), pcT = pcG ? [pcG.a, pcG.b] : [], preWk = pcG ? MAIN.filter(w => w < pcG.wk) : [];
   // More power games in the opening weeks when there's no room later: the nearest team that isn't a rival or already an opponent
   const busyE = {}; IDS.forEach(t => busyE[t] = new Set([openerWk[t]]));
   const early = [], pen = (a, b) => (isRival(a, b) || taken.has(pairKey(a, b)) ? 1e6 : 0) + (PLAYED26.has(pairKey(a, b)) ? 300 : 0);
@@ -524,6 +526,16 @@ function buildSchedule(cfg, attempt = 0) {
       load[w] = (load[w] || 0) + 1; addEarly(w, a, b);
     }
   }
+  // repair: a forced pairing (rivals, or a pair already meeting) swaps partners with another game the same week
+  const openKeys = new Set(openers.map(o => pairKey(o.a, o.b)));
+  early.forEach(g => {
+    const others = new Set(openKeys); early.forEach(x => { if (x !== g) others.add(pairKey(x.a, x.b)); });
+    const bad = (a, b) => isRival(a, b) || others.has(pairKey(a, b));
+    if (!bad(g.a, g.b)) return;
+    const h = early.find(x => x !== g && x.wk === g.wk && !bad(g.a, x.a) && !bad(g.b, x.b));
+    if (h) [g.b, h.a] = [h.a, g.b];
+  });
+  taken.clear(); openKeys.forEach(k => taken.add(k)); early.forEach(x => taken.add(pairKey(x.a, x.b)));
   // The main weeks
   const L = LASTWK;
   const swissWeeks = swissModel ? [L - 3, L - 2, L - 1] : cfg.model === "allswiss" ? MAIN.slice() : [];
@@ -544,16 +556,27 @@ function buildSchedule(cfg, attempt = 0) {
     if (top.some(r => col(r.a, r.b) !== T) && attempt < 11) throw new Error("rivalry week");
     const others = R.shuffle(fixedWeeks.filter(w => w !== L)), weekOf = {}; let oi = 0;
     for (let c = 0; c < C; c++) weekOf[c] = c === T ? L : others[oi++];
+    preWk.forEach(w0 => {   // clear the Presidents Cup teams' early weeks by swapping a two-color chain
+      const c0 = +Object.keys(weekOf).find(c => weekOf[c] === w0);
+      pcT.forEach(t => {
+        if (!at[t].has(c0)) return;
+        const free = []; for (let c = 0; c < C; c++) if (!at[t].has(c)) free.push(c);
+        const F = free.find(c => c !== T) ?? free[0];
+        if (F !== undefined) kempeTo(at, col, t, at[t].get(c0), F, locked);
+      });
+      if (pcT.some(t => at[t].has(c0)) && attempt < 11) throw new Error("Presidents Cup first");
+    });
     edges.forEach(([a, b, lk]) => fixed.push({ wk: weekOf[col(a, b)], a, b, type: lk ? "Protected rival" : cfg.model === "strength" ? "Strength-matched" : "Regional" }));
     IDS.forEach(t => { for (let c = 0; c < C; c++) if (!at[t].has(c)) freeMain[t].push(weekOf[c]); });
   } else {
     // Full Swiss: protected rivals get fixed weeks, rivalry week first; open weeks go to teams in pairs so every Swiss week has an even number of teams
-    const busy = {}; IDS.forEach(t => busy[t] = new Set());
+    const busy = {}, need = {}; IDS.forEach(t => { busy[t] = new Set(); need[t] = M - m; });
+    pcT.forEach(t => preWk.forEach(w => { busy[t].add(w); freeMain[t].push(w); need[t]--; }));
     const place = (r, weeks) => { const w = weeks.find(x => !busy[r.a].has(x) && !busy[r.b].has(x)); if (w === undefined) return false; busy[r.a].add(w); busy[r.b].add(w); fixed.push({ wk: w, a: r.a, b: r.b, type: "Protected rival" }); return true; };
     mainRivals.forEach(r => { if (!place(r, [L])) place(r, R.shuffle(MAIN.filter(w => w !== L))); });
     const use = {};
     for (let k = 0; k < M - m; k++) {
-      const left = R.shuffle(IDS.slice());
+      const left = R.shuffle(IDS.filter(t => need[t] > 0)); left.forEach(t => need[t]--);
       while (left.length > 1) {
         const a = left.shift(); let best = null;
         for (let i = 0; i < left.length && !best; i++) {
@@ -569,7 +592,8 @@ function buildSchedule(cfg, attempt = 0) {
   // Open weeks: Group of Six games first, then the FCS game, then byes; opening weeks before main weeks
   const np = [], flexWk = {}, byes = {};
   IDS.forEach(t => {
-    const slots = EARLY.filter(w => !busyE[t].has(w)).concat(freeMain[t].sort((x, y) => x - y));
+    let slots = EARLY.filter(w => !busyE[t].has(w)).concat(freeMain[t].sort((x, y) => x - y));
+    if (pcT.includes(t)) slots = slots.filter(w => !preWk.includes(w)).concat(slots.filter(w => preWk.includes(w)));   // weeks before the Cup end up byes
     const items = Array(nG).fill("g6").concat(Array(nF).fill("fcs"));
     flexWk[t] = new Set(slots); byes[t] = [];
     slots.forEach((w, i) => { if (i < items.length) np.push({ wk: w, a: t, kind: items[i], opp: null }); else byes[t].push(w); });
@@ -773,7 +797,7 @@ function setupCard() {
   </section>`;
 }
 function overview() {
-  const S = state.sch, c = state.cfg, rivs = rivalsOf(c), iconic = rivs.filter(r => r.w === 10), protKeys = new Set(S.prot.map(r => r.key));
+  const S = state.sch, c = state.cfg, rivs = rivalsOf(c), iconic = rivs.filter(r => r.w >= 100), protKeys = new Set(S.prot.map(r => r.key));
   const specials = S.openers.filter(o => o.type !== "Bowl" && o.type !== "Challenge Game" && o.type !== "Opening game");
   const sw = `Weeks ${S.L - 3}-${S.L - 1}`, mainTxt = `the weeks after the openers`;
   const swissTxt = { swiss: `${S.nFixed} fixed games in ${mainTxt}: protected rivals first, then nearby teams of similar strength. ${sw} are Swiss Weeks: opponents are paired two weeks out from the standings (same record first, then the closest rating, then the shortest trip, never a rematch).`,
@@ -801,8 +825,8 @@ function overview() {
         <div class="tw"><table><tbody>
           <tr><td>Protected rival pairs</td><td class="n">${S.prot.length}</td></tr>
           <tr><td>Teams with 0 / 1 / 2 / 3 / 4 protected rivals</td><td class="n">${[0, 1, 2, 3, 4].map(k => IDS.filter(id => S.prot.filter(r => r.a === id || r.b === id).length === k).length).join(" / ")}</td></tr>
-          <tr><td>Iconic rivalries protected</td><td class="n">${iconic.filter(r => protKeys.has(r.key)).length} of ${iconic.length}</td></tr>
-          <tr><td>Rivalries revived (not annual in 2025)</td><td class="n">${S.prot.filter(r => !r.cur).length}</td></tr>
+          <tr><td>Most intense rivalries protected (100+ fan points)</td><td class="n">${iconic.filter(r => protKeys.has(r.key)).length} of ${iconic.length}</td></tr>
+          <tr><td>Rivalries revived (didn't meet in 2026)</td><td class="n">${S.prot.filter(r => !r.cur).length}</td></tr>
           <tr><td>Power teams' real home win rate vs Group of Six / FCS (2015-2025)</td><td class="n">${pct(D.rates.g6)} / ${pct(D.rates.fcs)}</td></tr>
           <tr><td>Group of Six rating adjustment / FCS opponent rating (Elo)</td><td class="n">${D.g6shift} / ${D.fcsElo}</td></tr>
           <tr><td>Home-field advantage (Elo)</td><td class="n">${D.hfa}</td></tr>
@@ -1047,15 +1071,25 @@ function schedule() {
       <section class="card"><h2>Season</h2><div class="tw"><table><thead><tr><th class="n">Wk</th><th>Date</th><th>Opponent</th><th>Type</th><th>Result</th><th class="n">Record</th></tr></thead><tbody>${teamSchedule(id)}</tbody></table></div></section>
     </div>`;
 }
+// all-time series between a rivalry's two teams, from the Cross-Era Simulator's game data (ser = wins of the lower id, of the higher id, ties)
+function seriesTxt(r) {
+  if (!r.ser || !(r.ser[0] + r.ser[1] + r.ser[2])) return '<span class="muted">Never met</span>';
+  const [wa, wb, t] = r.ser, ta = r.a < r.b ? r.a : r.b, tb = ta === r.a ? r.b : r.a, n = wa + wb + t;
+  const lead = wa === wb ? "Tied" : `${esc(TEAM[wa > wb ? ta : tb].name)} leads`, rec = `${Math.max(wa, wb)}-${Math.min(wa, wb)}${t ? "-" + t : ""}`;
+  return `${lead} ${rec}<div class="small muted">${n} meetings, ${r.first}-${r.last}</div>`;
+}
 function rivals() {
   const c = state.cfg, rows = rivalsOf(c).sort((a, b) => b.protected - a.protected || b.w - a.w || a.name.localeCompare(b.name));
   const inSched = new Set(state.sch.prot.map(r => r.key));
   const opts = [...IDS].sort((a, b) => TEAM[a].name.localeCompare(TEAM[b].name)).map(id => `<option value="${id}">${esc(TEAM[id].name)}</option>`).join("");
-  $("#main").innerHTML = `<p class="lead">Check a rivalry to protect it (played every year), uncheck it to let it happen only by chance, or add your own. Each team keeps at most ${c.maxRivals}: the ones you add or check go first, then its strongest default rivalries. Changes rebuild the schedule.</p>
+  $("#main").innerHTML = `<p class="lead">Check a rivalry to protect it (played every year), uncheck it to let it happen only by chance, or add your own. Each team keeps at most ${c.maxRivals}: the ones you add or check go first, then its most intense rivalries. Changes rebuild the schedule.</p>
+    <p class="muted small">Fan intensity is from the KnowRivalry fan survey, as shown on the <a href="https://zachzc3.github.io/cfb-cross-era-sim/#rivalries" target="_blank" rel="noopener">Cross-Era Simulator's Rivalries page</a>: every fan splits 100 rivalry points among their rivals, and a pair's intensity is the points both fan bases give each other (0-200). The defaults protect the most intense rivalries, up to 3 per team. Series records count every meeting in the simulator's game data.</p>
     <div class="addriv"><select id="rivA" aria-label="First team">${opts}</select><select id="rivB" aria-label="Second team">${opts}</select><input type="text" id="rivName" placeholder="Rivalry name (optional)" maxlength="60"><button class="btn" data-act="addriv">Add rivalry</button><button class="btn ghost" data-act="defriv">Use default protected rivals</button></div>
-    <div class="tw"><table><thead><tr><th>Protect</th><th>Rivalry</th><th>Team</th><th>Team</th><th class="n">Weight</th><th>In schedule</th><th>vs. 2025</th><th></th></tr></thead><tbody>${rows.map(r => `<tr>
+    <div class="tw"><table><thead><tr><th>Protect</th><th>Rivalry</th><th>Team</th><th>Team</th><th class="n">Fan intensity</th><th>Series</th><th>In schedule</th><th>vs. 2026</th><th></th></tr></thead><tbody>${rows.map(r => `<tr>
       <td><input type="checkbox" data-riv="${r.key}" ${r.protected ? "checked" : ""} aria-label="Protect ${esc(r.name)}"></td>
-      <td>${esc(r.name)}${r.custom ? ' <span class="chip">Yours</span>' : ""}</td><td>${tn(r.a)}</td><td>${tn(r.b)}</td><td class="n">${r.w}</td>
+      <td>${esc(r.name)}${r.custom ? ' <span class="chip">Yours</span>' : ""}</td><td>${tn(r.a)}</td><td>${tn(r.b)}</td>
+      <td class="n">${r.kr ? `${r.w}<div class="bar"><i style="width:${Math.min(100, r.w / 2)}%"></i></div>` : '<span class="muted small">Not surveyed</span>'}</td>
+      <td class="small">${seriesTxt(r)}</td>
       <td>${inSched.has(r.key) ? "<b>Every year</b>" : r.protected ? '<span class="muted">Over the limit</span>' : '<span class="muted">By chance</span>'}</td>
       <td>${inSched.has(r.key) ? (r.cur ? "Kept" : "Revived") : (r.cur ? "Lost" : "Still dormant")}</td>
       <td>${r.custom ? `<button class="linkbtn" data-delriv="${r.key}">Remove</button>` : ""}</td></tr>`).join("")}</tbody></table></div>`;
