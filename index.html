@@ -859,6 +859,7 @@ const SCENARIOS = [
   { id: "pro", live: true, title: "Pro Contracts", tag: "Payrolls and free agency", d: "Programs run like pro franchises: 53-man rosters of players on contracts with years, salary and guaranteed money. Every offseason brings re-signings, cuts, a rookie draft and free agency. Hard cap, soft cap with a luxury tax, or no cap at all." },
   { id: "farm", live: true, title: "NFL Farm System", tag: "Minor-league style", d: "Every NFL club partners with 2 or 3 big programs near it: Triple-A, Double-A, Single-A. Players belong to the NFL organization; the draft stocks the farm, camp sorts the levels, and injuries set off call-up chains all the way up." },
   { id: "clubcup", live: true, title: "Club World Cup", tag: "Every four years", d: "The Big Five's best 32 clubs in one summer tournament: every continental winner of the cycle, each region's champion, then the best by a four-year coefficient. Eight groups of four, then a 16-team knockout." },
+  { id: "money", live: true, title: "Money Pyramid", tag: "Debt and deductions", d: "Promotion and relegation with the books open: TV money falls off a cliff below the top, the relegated get parachutes, owners set the wages and wages buy strength. Overspend and it's administration (12 points docked) or liquidation back to the bottom." },
   { id: "pcsa2032", title: "2032 Under the PCSA", tag: "Projection", d: "If the Protect College Sports Act becomes law: 19-team caps, the $700 million rule and what the map looks like in 2032." },
 ];
 function viewHome() {
@@ -5229,6 +5230,220 @@ document.addEventListener("click", e => {
   if (act === "seed") { const v = parseInt($("#xSeed").value, 10); if (Number.isFinite(v)) { xstate.run = xRun(c, v); viewCWC(); } }
   if (act === "reset") { xstate.cfg = xNorm({}); xApply(false); }
 });
+// ====================== Money Pyramid: promotion and relegation with the books open ======================
+// A pyramid of levels of eight where the money decides the football: TV money falls off a cliff below the top level, the
+// relegated get parachute payments, owners set the wage bill, and wages buy strength. Spend more than you bring in and the
+// debt piles up: administration costs 12 points, a second one inside six years and the club is liquidated and starts again
+// at the bottom. The spending rules (none, profit and sustainability, or a salary cap) decide how often that happens.
+const YKEY = "cfbiyki.money.v1";
+const YDEF = { levels: 6, rules: "psr", para: "on", seasons: 20, field: "fans" };
+const YTV = [100, 28, 10, 5, 2.5, 1.5, 1, 0.6], YGATE = [1, 0.7, 0.5, 0.38, 0.3, 0.24, 0.19, 0.15];   // $ millions; gate multiplier by level
+const YOWN = { prudent: ["Prudent", 0.55, 0.3], steady: ["Steady", 0.7, 0.4], ambitious: ["Ambitious", 0.9, 0.22], reckless: ["Reckless", 1.15, 0.08] };   // label, wages / revenue, share of owners
+const YNAME = ["Premier", "Championship", "League One", "League Two", "National", "Regional", "County", "District"];
+let ystate = null;
+function yNorm(c) {
+  c = c && typeof c === "object" ? c : {};
+  for (const [k, v] of Object.entries(YDEF)) if (c[k] == null) c[k] = v;
+  if (![4, 6, 8].includes(c.levels)) c.levels = 6;
+  if (!["none", "psr", "cap"].includes(c.rules)) c.rules = "psr";
+  if (!["on", "off"].includes(c.para)) c.para = "on";
+  if (![10, 20, 30].includes(c.seasons)) c.seasons = 20;
+  if (!["fans", "rating"].includes(c.field)) c.field = "fans";
+  return c;
+}
+const y$ = m => Math.abs(m) >= 99.5 ? `${m < 0 ? "-" : ""}$${Math.round(Math.abs(m))}M` : Math.abs(m) >= 0.995 ? `${m < 0 ? "-" : ""}$${Math.abs(m).toFixed(1)}M` : `${m < 0 ? "-" : ""}$${Math.round(Math.abs(m) * 1000)}K`;
+function yRun(c, seed) {
+  const R = rng(seed), L = c.levels, N = L * 8;
+  const pool = nAll().slice().sort((a, b) => c.field === "fans" ? nFanV(b) - nFanV(a) : TEAM[b].elo - TEAM[a].elo).slice(0, N);
+  let lv = Array.from({ length: L }, (_, i) => pool.slice(i * 8, i * 8 + 8));
+  const pickOwner = () => { let r = R(); for (const [k, v] of Object.entries(YOWN)) { r -= v[2]; if (r < 0) return k; } return "steady"; };
+  const club = {}; pool.forEach(t => club[t] = { owner: pickOwner(), wealth: R() < 0.22 ? 5 + R() * 45 : 0, debt: 0, para: [], admin: [], loss3: [], liq: 0 });
+  const elo = {}; pool.forEach(t => elo[t] = TEAM[t].elo);
+  const prize = (li, pos) => YTV[li] * 0.35 * (7 - pos) / 7;
+  const gate = (t, li) => (2 + 60 * Math.pow(nFanV(t), 1.3)) * YGATE[li];   // gate and commercial: the brand travels, but less so down the levels
+  const seasons = [], events = [];
+  let prevPos = {};
+  for (let k = 0; k < c.seasons; k++) {
+    const y = 2027 + k, lvOf = {}; lv.forEach((ids, li) => ids.forEach(t => lvOf[t] = li));
+    // the budget: expected revenue at this level, and the wage bill the owner and the rules allow
+    const bk = {};
+    pool.forEach(t => {
+      const C = club[t], li = lvOf[t], para = c.para === "on" ? (C.para.shift() || 0) : 0, est = YTV[li] + gate(t, li) + prize(li, 3.5) + para;
+      let ratio = YOWN[C.owner][1];
+      const pp = prevPos[t];
+      if (pp && pp.li > li) ratio += 0.12;   // just promoted: spend to stay up
+      if (pp && pp.li === li && pp.pos <= 2 && li > 0 && C.owner !== "prudent") ratio += 0.1;   // pushing for promotion
+      let wages = est * ratio, breakCap = false;
+      const owner = Math.min(C.wealth, Math.max(0, wages + est * 0.15 - est));
+      if (c.rules === "cap") { const cap = 0.6 * est + C.wealth * 0.5; if (wages > cap) { if (C.owner === "reckless" && R() < 0.35) breakCap = true; else wages = cap; } }
+      if (c.rules === "psr") { const allow = 0.05 * est + Math.min(C.wealth, 0.25 * est), cost = wages + est * 0.15; if (cost - est > allow && !(C.owner === "reckless" && R() < 0.5)) wages = est - est * 0.15 + allow; }
+      if (C.forced) { wages = Math.min(wages, est * 0.5); C.forced--; }
+      bk[t] = { li, est, para, wages: Math.max(0.2, wages), breakCap, ownerCap: owner };
+    });
+    // wages buy strength: each club pulled toward a rating set by its wage bill (and a little by its brand)
+    const W = pool.map(t => bk[t].wages).sort((a, b) => a - b), medW = W[W.length >> 1], medE = pool.map(t => TEAM[t].elo).sort((a, b) => a - b)[N >> 1];
+    pool.forEach(t => { const tg = medE + qCl(130 * Math.log2(bk[t].wages / medW), -420, 420), target = 0.7 * tg + 0.3 * TEAM[t].elo; elo[t] += (target - elo[t]) * (k === 0 ? 0.35 : 0.6); });
+    const start = { ...elo };
+    // the season: each level plays home and away, 3 points a win, 1 a tie, minus any deduction
+    const tabs = lv.map((ids, li) => {
+      const rec = {}; ids.forEach(t => rec[t] = { w: 0, l: 0, d: 0, pf: 0, pa: 0, pts: 0, ded: club[t].ded || 0, why: club[t].dedWhy || "" });
+      lRR(R.shuffle(ids.slice())).sort((a, b) => a.wk - b.wk).forEach(g => { const q = bGame(R, elo, g.h, g.v, 1), H = rec[g.h], V = rec[g.v];
+        H.pf += q.sa; H.pa += q.sb; V.pf += q.sb; V.pa += q.sa; if (q.w === g.h) { H.w++; V.l++; H.pts += 3; } else if (q.w === g.v) { V.w++; H.l++; V.pts += 3; } else { H.d++; V.d++; H.pts++; V.pts++; } });
+      ids.forEach(t => { rec[t].pts -= rec[t].ded; club[t].ded = 0; club[t].dedWhy = ""; });
+      const table = ids.slice().sort((a, b) => rec[b].pts - rec[a].pts || (rec[b].pf - rec[b].pa) - (rec[a].pf - rec[a].pa) || rec[b].pf - rec[a].pf || elo[b] - elo[a]);
+      return { li, ids, rec, table };
+    });
+    // the books: revenue against wages and running costs; owners cover what they can, the rest is debt
+    const fin = {}, ev = [];
+    tabs.forEach(T => T.table.forEach((t, pos) => {
+      const B = bk[t], C = club[t], li = T.li, tv = YTV[li], gt = gate(t, li), pz = prize(li, pos), rev = tv + gt + pz + B.para, costs = B.wages + rev * 0.15, res = rev - costs;
+      const inj = res < 0 ? Math.min(C.wealth, -res) : 0, net = res + inj;
+      C.debt = Math.max(0, C.debt - net); if (net > 0 && C.debt === 0) C.debt = 0;
+      C.loss3.push(Math.min(0, res + Math.min(inj, 0.25 * rev))); if (C.loss3.length > 3) C.loss3.shift();
+      fin[t] = { li, pos, tv, gate: gt, prize: pz, para: B.para, rev, wages: B.wages, costs, res, inj, debt: C.debt, owner: C.owner, flags: [] };
+    }));
+    // the rules and the creditors
+    pool.forEach(t => {
+      const C = club[t], F = fin[t];
+      if (c.rules === "psr") { const lost = -C.loss3.reduce((a, b) => a + b, 0), allow = 0.15 * F.rev * C.loss3.length / 3 * 3; if (lost > allow && C.loss3.length === 3 && R() < 0.8) { const d = Math.round(qCl((lost - allow) / F.rev * 20, 3, 12)); C.ded = (C.ded || 0) + d; C.dedWhy = "PSR breach"; F.flags.push(`PSR breach: -${d} next season`); ev.push({ y, t, kind: "psr", txt: `broke the spending rules (${y$(lost)} lost over three years): ${d}-point deduction`, d }); C.loss3 = []; } }
+      if (c.rules === "cap" && bk[t].breakCap) { C.ded = (C.ded || 0) + 3; C.dedWhy = "Over the salary cap"; F.flags.push("Over the cap: -3 next season"); ev.push({ y, t, kind: "cap", txt: "went over the salary cap: 3-point deduction", d: 3 }); }
+      if (C.debt > 1.1 * F.rev) {
+        const recent = C.admin.filter(a => y - a < 6).length;
+        if (recent >= 1) { C.liq = y; F.flags.push("Liquidated"); ev.push({ y, t, kind: "liq", txt: `liquidated with ${y$(C.debt)} of debt: re-formed at the bottom of the pyramid` }); C.debt = 0; C.admin = []; C.owner = "prudent"; C.wealth = 0; C.para = []; C.forced = 2; }
+        else { C.admin.push(y); C.ded = (C.ded || 0) + 12; C.dedWhy = "Administration"; F.flags.push("Administration: -12 next season"); ev.push({ y, t, kind: "admin", txt: `went into administration owing ${y$(C.debt)}: 12-point deduction, wages cut`, d: 12 }); C.debt *= 0.4; C.forced = 2; C.owner = "prudent"; C.wealth = 0; }
+      } else if (R() < 0.03) { const was = C.owner; C.owner = pickOwner(); C.wealth = R() < 0.25 ? 10 + R() * 50 : 0; if (C.owner !== was || C.wealth) ev.push({ y, t, kind: "takeover", txt: `taken over: ${YOWN[C.owner][0].toLowerCase()} new owner${C.wealth ? `, ${y$(C.wealth)} a year to spend` : ""}` }); }
+      F.debtAfter = C.debt;
+    });
+    // promotion and relegation: two up, two down; the relegated get parachutes; a liquidated club drops to the bottom
+    const up = {}, down = {}, next = tabs.map(T => T.table.slice());
+    tabs.forEach((T, li) => {
+      if (li > 0) T.table.slice(0, 2).forEach(t => { up[t] = 1; next[li].splice(next[li].indexOf(t), 1); next[li - 1].push(t); });
+      if (li < L - 1) T.table.slice(6).forEach(t => { down[t] = 1; next[li].splice(next[li].indexOf(t), 1); next[li + 1].push(t);
+        if (c.para === "on") { const gap = YTV[li] - YTV[li + 1]; club[t].para = [0.55 * gap, 0.35 * gap]; ev.push({ y, t, kind: "down", txt: `relegated from the ${YNAME[li]}: ${y$(0.55 * gap)} parachute next season` }); } });
+    });
+    pool.filter(t => club[t].liq === y).forEach(t => {
+      let li = next.findIndex(ids => ids.includes(t)); if (li === L - 1) return;
+      next[li].splice(next[li].indexOf(t), 1);
+      for (let j = li; j < L - 1; j++) { const cand = next[j + 1].filter(x => !club[x].liq || club[x].liq !== y).sort((a, b) => tabs[j + 1].table.indexOf(a) - tabs[j + 1].table.indexOf(b) || 0)[0]; next[j + 1].splice(next[j + 1].indexOf(cand), 1); next[j].push(cand); up[cand] = up[cand] || 2; }
+      next[L - 1].push(t); club[t].para = [];
+    });
+    prevPos = {}; tabs.forEach(T => T.table.forEach((t, pos) => prevPos[t] = { li: T.li, pos }));
+    seasons.push({ year: y, tabs, fin, up, down, ev, start, end: { ...elo }, champ: tabs[0].table[0] });
+    events.push(...ev);
+    lv = next;
+  }
+  return { seed, pool, seasons, events };
+}
+// ---------- Money Pyramid: state and views ----------
+function yInit() {
+  if (ystate) return;
+  let cfg; try { cfg = JSON.parse(localStorage.getItem(YKEY)); } catch (e) { cfg = null; }
+  cfg = yNorm(cfg); ystate = { cfg, tab: "overview", yr: 0, team: null, run: yRun(cfg, 2027) };
+}
+function yApply(keepSeed = true) {
+  ystate.cfg = yNorm(ystate.cfg);
+  try { localStorage.setItem(YKEY, JSON.stringify(ystate.cfg)); } catch (e) { /* private window */ }
+  ystate.run = yRun(ystate.cfg, keepSeed ? ystate.run.seed : 2027); ystate.yr = Math.min(ystate.yr, ystate.cfg.seasons - 1);
+  viewMoney();
+}
+const YTABS = [["overview", "Overview"], ["tables", "Tables"], ["books", "The books"], ["club", "Club"], ["events", "Money trouble"], ["history", "History"]];
+const YRULES = { none: "No spending rules", psr: "Profit and sustainability", cap: "Salary cap (60% of revenue)" };
+function viewMoney(tab) {
+  yInit(); ystate.tab = tab || ystate.tab;
+  const c = ystate.cfg, run = ystate.run;
+  if (!ystate.team || !run.pool.includes(ystate.team)) ystate.team = run.pool[3];
+  $("#rail").hidden = false;
+  $("#tabs").innerHTML = YTABS.map(([k, l]) => `<button role="tab" aria-selected="${k === ystate.tab}" data-ytab="${k}">${l}</button>`).join("");
+  $("#sub").textContent = `Money Pyramid: ${run.pool.length} programs in ${c.levels} levels of 8 with real budgets. ${YRULES[c.rules]}, parachutes ${c.para}, ${c.seasons} seasons from 2027.`;
+  const adm = run.events.filter(e => e.kind === "admin").length, liq = run.events.filter(e => e.kind === "liq").length;
+  $("#tally").innerHTML = `<div><b>${run.pool.length}</b><span>Clubs</span></div><div><b>${c.levels}</b><span>Levels</span></div><div><b>${adm}</b><span>Administrations</span></div><div><b>${liq}</b><span>Liquidations</span></div>`;
+  ({ overview: yOverview, tables: yTablesView, books: yBooksView, club: yClubView, events: yEventsView, history: yHistView })[ystate.tab]();
+}
+const ySeg = (name, opts, cur) => `<div class="seg" role="group">${opts.map(([k, l]) => `<button data-yset="${name}" data-yval="${k}" aria-pressed="${k === String(cur)}">${esc(l)}</button>`).join("")}</div>`;
+const yControls = () => `<div class="actions"><button class="btn" data-yact="sim">Simulate a new history</button>
+  <label class="small muted">Seed <input id="ySeed" type="number" value="${ystate.run.seed}" style="width:110px"></label><button class="btn ghost" data-yact="seed">Replay seed</button></div>`;
+const yYears = () => bPills("yyr", ystate.run.seasons.map(s => String(s.year)), ystate.yr);
+const yNm = t => esc(TEAM[t].name);
+const yLvlCol = li => ["#1d5e3a", "#3f7f52", "#6f9a5c", "#94b47f", "#b4c7a6", "#c9d3c6", "#dde3d9", "#eef1ec"][li];
+function yOverview() {
+  const c = ystate.cfg, run = ystate.run;
+  const rows = run.seasons.map((s, i) => { const t = s.champ, F = s.fin[t], wr = Object.keys(s.fin).sort((a, b) => s.fin[b].wages - s.fin[a].wages).indexOf(t) + 1;
+    return `<tr class="click" data-yyr="${i}" data-ygo="tables"><td class="n">${s.year}</td><td>${tn(t)}</td><td class="n">${y$(F.wages)}</td><td class="n">${bOrd(wr)}</td><td class="small">${s.ev.filter(e => e.kind === "admin" || e.kind === "liq").map(e => `${yNm(e.t)} ${e.kind === "liq" ? "liquidated" : "in administration"}`).join(", ")}</td></tr>`; }).join("");
+  const titles = {}; run.seasons.forEach(s => titles[s.champ] = (titles[s.champ] || 0) + 1);
+  const ded = run.events.filter(e => e.d).reduce((a, e) => a + e.d, 0);
+  $("#main").innerHTML = `
+  <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes replay the whole history. <button class="linkbtn" data-yact="reset">Reset to defaults</button></span></div>
+    <div class="opts">
+      <div class="opt"><span class="lab">Spending rules</span>${ySeg("rules", [["psr", "Profit and sustainability"], ["cap", "Salary cap"], ["none", "None"]], c.rules)}
+        <div class="hint">${{ psr: "Like the Premier League: a club may lose a little each year (more if its owner covers it). Lose too much over three years and it's docked 3 to 12 points.", cap: "Like League Two: wages can't pass 60% of revenue (plus half of what the owner puts in). Only reckless owners break it, for 3 points.", none: "Spend what you like. The only limit is the creditors: owe more than a year's revenue and the club goes into administration." }[c.rules]}</div></div>
+      <div class="opt"><span class="lab">Parachute payments</span>${ySeg("para", [["on", "On"], ["off", "Off"]], c.para)}
+        <div class="hint">${c.para === "on" ? "A relegated club gets 55% of the TV money it lost the next season and 35% the season after." : "Relegated clubs lose their TV money at once."}</div></div>
+      <div class="opt"><span class="lab">Levels</span>${ySeg("levels", [["4", "4"], ["6", "6"], ["8", "8"]], c.levels)}
+        <div class="hint">${c.levels * 8} programs, ${c.field === "fans" ? "the biggest fan bases" : "the highest rated"} first.</div></div>
+      <div class="opt"><span class="lab">Seasons</span>${ySeg("seasons", [["10", "10"], ["20", "20"], ["30", "30"]], c.seasons)}
+        <div class="hint">Field: ${ySeg("field", [["fans", "Fan base"], ["rating", "Rating"]], c.field)}</div></div>
+    </div></section>
+  ${yControls()}
+  <div class="grid2">
+    <section class="card wct"><h2>Champions</h2><div class="tw"><table><thead><tr><th class="n">Year</th><th>Champion</th><th class="n">Wages</th><th class="n">Wage rank</th><th>Money trouble</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="small muted">Most titles: ${Object.entries(titles).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${yNm(t)} ${n}`).join(", ")}. ${ded} points docked in all.</p></section>
+    <section class="card"><h2>How it works</h2>
+      <p class="small">Every club has an owner, a revenue and a wage bill. Revenue is gate and commercial money (bigger fan bases bring much more, and it shrinks down the levels), TV money (${YTV.slice(0, c.levels).map((v, i) => `${y$(v)} in the ${YNAME[i]}`).slice(0, 4).join(", ")}…, the same for everyone in a level), prize money by finish, and any parachute.</p>
+      <p class="small">Owners set the wages as a share of expected revenue: prudent 55%, steady 70%, ambitious 90%, reckless 115%. Clubs just promoted spend more to stay up, and ambitious clubs near the top of a lower level push for promotion. About one in five owners also has money of their own to cover losses.</p>
+      <p class="small">Wages buy strength: every offseason each club moves most of the way toward the rating its wage bill pays for (with a little of the program's own brand). The season is home and away inside each level, 3 points a win, 1 a tie; two go up and two go down.</p>
+      <p class="small">Losses the owner doesn't cover become debt. Owe more than ${"1.1"} times a year's revenue and the club goes into administration: 12 points docked, wages cut to half of revenue for two years, a new owner, 60% of the debt written off. A second administration inside six years and it's liquidated: the debt is gone, and so is its place: it starts again at the bottom.</p></section>
+  </div>`;
+}
+function yTablesView() {
+  const run = ystate.run, s = run.seasons[ystate.yr];
+  const cards = s.tabs.map(T => `<section class="card wct" style="border-top:4px solid ${yLvlCol(T.li)}"><h3>${YNAME[T.li]}</h3><div class="tw"><table><thead><tr><th class="n">#</th><th>Club</th><th class="n">W-L-T</th><th class="n">Pts</th><th class="n">Wages</th><th class="n">Result</th></tr></thead><tbody>${T.table.map((t, i) => { const r = T.rec[t], F = s.fin[t], z = s.up[t] ? '<span class="chip">Up</span>' : s.down[t] ? '<span class="chip soon">Down</span>' : "";
+      return `<tr class="click" data-yteam="${t}"${(T.li > 0 && i === 2) || (T.li < s.tabs.length - 1 && i === 6) ? ' style="border-top:2px solid #333"' : ""}><td class="n">${i + 1}</td><td><span class="ncn">${tn(t)}${z}${F.flags.length ? `<span class="chip soon" title="${esc(F.flags.join("; "))}">!</span>` : ""}</span></td><td class="n">${r.w}-${r.l}-${r.d}</td><td class="n"><b>${r.pts}</b>${r.ded ? ` <span class="L small" title="${esc(r.why)}">(-${r.ded})</span>` : ""}</td><td class="n small">${y$(F.wages)}</td><td class="n small ${F.res + F.inj < 0 ? "L" : ""}">${y$(F.res)}</td></tr>`; }).join("")}</tbody></table></div></section>`).join("");
+  $("#main").innerHTML = `${yControls()}${yYears()}<p class="muted small">${s.year}: 3 points a win, 1 a tie; red numbers are points docked (hover for why). Result = revenue minus wages and running costs, before the owner chips in; ! marks money trouble. Tap a club for its books.</p><div class="ncs">${cards}</div>`;
+}
+function yBooksView() {
+  const run = ystate.run, s = run.seasons[ystate.yr], ids = Object.keys(s.fin).sort((a, b) => s.fin[b].rev - s.fin[a].rev), mx = Math.max(...ids.map(t => Math.max(s.fin[t].rev, s.fin[t].costs)));
+  const seg = (v, col, tip) => v > 0 ? `<div title="${tip} ${y$(v)}" style="width:${(v / mx * 100).toFixed(2)}%;background:${col}"></div>` : "";
+  const rows = ids.map((t, i) => { const F = s.fin[t];
+    return `<tr class="click" data-yteam="${t}"><td class="n">${i + 1}</td><td style="white-space:nowrap">${tn(t)}</td><td class="small">${YNAME[F.li]}</td>
+      <td style="min-width:200px"><div style="display:flex;height:9px;margin:2px 0">${seg(F.tv, "#1d5e3a", "TV")}${seg(F.gate, "#6f9a5c", "Gate")}${seg(F.prize, "#b4c7a6", "Prize money")}${seg(F.para, "#d0a03c", "Parachute")}</div><div style="display:flex;height:9px;margin:2px 0">${seg(F.wages, "#b9493b", "Wages")}${seg(F.costs - F.wages, "#e3a397", "Running costs")}</div></td>
+      <td class="n">${y$(F.rev)}</td><td class="n">${y$(F.wages)}</td><td class="n small">${Math.round(F.wages / F.rev * 100)}%</td><td class="n ${F.res < 0 ? "L" : "W"}">${y$(F.res)}</td><td class="n small">${F.inj ? y$(F.inj) : "–"}</td><td class="n small">${F.debtAfter ? y$(F.debtAfter) : "–"}</td><td class="small">${YOWN[F.owner][0]}</td><td class="small">${esc(F.flags.join("; "))}</td></tr>`; }).join("");
+  $("#main").innerHTML = `${yControls()}${yYears()}<p class="muted small">${s.year} accounts, richest first. Top bar: revenue (dark green TV, green gate, light prize money, gold parachute). Bottom bar: costs (red wages, pink running costs). Owner = what the owner put in to cover losses. Debt is after the season.</p>
+    <section class="card wct"><div class="tw"><table><thead><tr><th class="n">#</th><th>Club</th><th>Level</th><th>Money in / out</th><th class="n">Revenue</th><th class="n">Wages</th><th class="n">W/R</th><th class="n">Result</th><th class="n">Owner</th><th class="n">Debt</th><th>Owner type</th><th>Trouble</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+}
+function yClubView() {
+  const run = ystate.run, t = ystate.team;
+  const rows = run.seasons.map(s => { const F = s.fin[t], T = s.tabs[F.li], r = T.rec[t];
+    return `<tr><td class="n">${s.year}</td><td><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${yLvlCol(F.li)}"></span> ${YNAME[F.li]}</td><td class="n">${bOrd(F.pos + 1)}${s.up[t] ? ' <span class="W">▲</span>' : s.down[t] ? ' <span class="L">▼</span>' : ""}</td><td class="n">${r.pts}${r.ded ? ` <span class="L">(-${r.ded})</span>` : ""}</td><td class="n">${y$(F.rev)}</td><td class="n">${y$(F.wages)}</td><td class="n ${F.res < 0 ? "L" : "W"}">${y$(F.res)}</td><td class="n">${F.inj ? y$(F.inj) : "–"}</td><td class="n">${F.debtAfter ? y$(F.debtAfter) : "–"}</td><td class="n">${Math.round(s.start[t])}</td><td class="small">${YOWN[F.owner][0]}</td><td class="small">${esc(F.flags.join("; "))}</td></tr>`; }).join("");
+  const ev = run.events.filter(e => e.t === t);
+  $("#main").innerHTML = `${yControls()}<div class="actions"><select id="yTeamPick" aria-label="Club">${run.pool.slice().sort((a, b) => TEAM[a].name.localeCompare(TEAM[b].name)).map(i => `<option value="${i}" ${i === t ? "selected" : ""}>${esc(TEAM[i].name)}</option>`).join("")}</select></div>
+    <section class="card wct"><h2>${tn(t)}</h2><p class="small muted">Season by season: level, finish, points (docked in red), the books, and the rating the wage bill bought at kickoff.</p><div class="tw"><table><thead><tr><th class="n">Year</th><th>Level</th><th class="n">Finish</th><th class="n">Pts</th><th class="n">Revenue</th><th class="n">Wages</th><th class="n">Result</th><th class="n">Owner in</th><th class="n">Debt</th><th class="n">Rating</th><th>Owner</th><th>Trouble</th></tr></thead><tbody>${rows}</tbody></table></div></section>
+    <section class="card"><h3>Headlines</h3><p class="small">${ev.length ? ev.map(e => `${e.y}: ${esc(e.txt)}`).join("<br>") : "A quiet club."}</p></section>`;
+}
+function yEventsView() {
+  const run = ystate.run, kinds = { liq: "Liquidated", admin: "Administration", psr: "Spending rules", cap: "Salary cap", takeover: "Takeover", down: "Relegated" };
+  const list = run.events.filter(e => e.kind !== "down").slice().reverse();
+  const cnt = k => run.events.filter(e => e.kind === k).length;
+  $("#main").innerHTML = `${yControls()}<p class="muted small">${cnt("liq")} liquidations, ${cnt("admin")} administrations, ${cnt("psr") + cnt("cap")} rule breaches, ${cnt("takeover")} takeovers, newest first. Tap a club for its books.</p>
+    <section class="card wct"><div class="tw"><table><thead><tr><th class="n">Year</th><th>Club</th><th>What</th><th>Story</th></tr></thead><tbody>${list.map(e => `<tr class="click" data-yteam="${e.t}"><td class="n">${e.y}</td><td>${tn(e.t)}</td><td class="small"><span class="chip${e.kind === "takeover" ? "" : " soon"}">${kinds[e.kind]}</span></td><td class="small" style="white-space:normal">${esc(e.txt)}</td></tr>`).join("") || '<tr><td colspan="4" class="muted">Nothing happened.</td></tr>'}</tbody></table></div></section>`;
+}
+function yHistView() {
+  const run = ystate.run, ids = run.pool.slice().sort((a, b) => run.seasons.reduce((x, s) => x + s.fin[a].li * 10 + s.fin[a].pos, 0) - run.seasons.reduce((x, s) => x + s.fin[b].li * 10 + s.fin[b].pos, 0));
+  $("#main").innerHTML = `${yControls()}<p class="muted small">Every club's level each season (darker = higher), with its finish. ! = administration, X = liquidated, W = title. Sorted by average standing.</p>
+    <div class="tw"><table><thead><tr><th>Club</th>${run.seasons.map(s => `<th class="n">${String(s.year).slice(2)}</th>`).join("")}</tr></thead><tbody>${ids.map(t => `<tr class="click" data-yteam="${t}"><td style="white-space:nowrap">${tn(t)}</td>${run.seasons.map(s => { const F = s.fin[t], fl = F.flags.join(" "); return `<td class="n" style="background:${yLvlCol(F.li)};color:${F.li < 3 ? "#fff" : "var(--ink)"};font-size:11px">${s.champ === t ? "W" : F.pos + 1}${/Liquidated/.test(fl) ? "X" : /Administration/.test(fl) ? "!" : ""}</td>`; }).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-ytab],[data-yact],[data-yset],[data-yyr],[data-yteam]"); if (!t || !ystate) return;
+  if (t.dataset.ytab) { location.hash = "#money/" + t.dataset.ytab; return; }
+  if (t.dataset.yyr != null) { ystate.yr = +t.dataset.yyr; if (t.dataset.ygo) location.hash = "#money/" + t.dataset.ygo; else viewMoney(); return; }
+  if (t.dataset.yteam) { ystate.team = t.dataset.yteam; location.hash = "#money/club"; return; }
+  const c = ystate.cfg;
+  if (t.dataset.yset) { const k = t.dataset.yset, v = t.dataset.yval; c[k] = ["levels", "seasons"].includes(k) ? +v : v; yApply(); return; }
+  const act = t.dataset.yact;
+  if (act === "sim") { ystate.run = yRun(c, (Math.random() * 1e9) | 0); viewMoney(); }
+  if (act === "seed") { const v = parseInt($("#ySeed").value, 10); if (Number.isFinite(v)) { ystate.run = yRun(c, v); viewMoney(); } }
+  if (act === "reset") { ystate.cfg = yNorm({}); yApply(false); }
+});
+document.addEventListener("change", e => { if (e.target.id === "yTeamPick" && ystate) { ystate.team = e.target.value; yClubView(); } });
 function route() {
   const [page, tab] = location.hash.replace(/^#/, "").split("/");
   if (page === "independent") viewIndependent(TABS.some(t => t[0] === tab) ? tab : "overview");
@@ -5241,6 +5456,7 @@ function route() {
   else if (page === "pro") viewPro(QTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (page === "farm") viewFarm(KTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (page === "clubcup") viewCWC(XTABS.some(t => t[0] === tab) ? tab : "overview");
+  else if (page === "money") viewMoney(YTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (MSCN[page]) { mScenario(page); viewMega(MTABS.some(t => t[0] === tab) ? tab : "overview"); }
   else viewHome();
   window.scrollTo(0, 0);
