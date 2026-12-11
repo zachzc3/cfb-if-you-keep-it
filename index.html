@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>College Football If You Keep It</title>
+<meta name="description" content="What-if scenarios for college football: realignment, independence and new playoff formats, simulated with real Elo ratings.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Graduate&family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700&display=swap">
+<style>
+/* Layout: sideline clipboard - scoreboard strip, tab rail, one working panel */
+:root {
+  --bg: #f2f4ef; --surface: #ffffff; --ink: #17221b; --muted: #5b6a60; --line: #d6ddd3;
+  --board: #173f2a; --board-ink: #f2f4ef; --turf: #1f5c3a; --turf-soft: #e2ede5;
+  --pylon: #d85f16; --pylon-soft: #fbe7da; --win: #1d7342; --loss: #a83a2e; --logo-bg: transparent;
+  --display: 'Graduate', 'Rockwell', Georgia, serif;
+  --body: 'Barlow', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --data: 'Barlow Condensed', 'Arial Narrow', system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e1511; --surface: #152019; --ink: #e5ebe6; --muted: #93a398; --line: #2a3a30;
+  --board: #10291b; --board-ink: #e5ebe6; --turf: #63c08a; --turf-soft: #1b3325;
+  --pylon: #f08b47; --pylon-soft: #3a2416; --win: #63c08a; --loss: #e57b6e; --logo-bg: #e8ede8; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0e1511; --surface: #152019; --ink: #e5ebe6; --muted: #93a398; --line: #2a3a30;
+  --board: #10291b; --board-ink: #e5ebe6; --turf: #63c08a; --turf-soft: #1b3325;
+  --pylon: #f08b47; --pylon-soft: #3a2416; --win: #63c08a; --loss: #e57b6e; --logo-bg: #e8ede8; color-scheme: dark; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.45; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+button, select, input { font: inherit; color: inherit; }
+button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--pylon); outline-offset: 2px; }
+a { color: var(--turf); }
+.num, td.n, th.n { font-family: var(--data); font-variant-numeric: tabular-nums; text-align: right; }
+h2 { font-family: var(--display); font-weight: 400; font-size: 22px; margin: 0 0 6px; }
+h3 { font-family: var(--data); font-size: 18px; font-weight: 700; letter-spacing: .02em; margin: 18px 0 6px; text-transform: uppercase; }
+p.lead { color: var(--muted); margin: 0 0 14px; max-width: 70ch; }
+
+.board { background: var(--board); color: var(--board-ink); background-image: repeating-linear-gradient(90deg, transparent 0 79px, rgba(255,255,255,.06) 79px 81px); }
+.board .wrap { padding-block: 22px 18px; display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: end; justify-content: space-between; }
+.board h1 { font-family: var(--display); font-weight: 400; font-size: clamp(24px, 4.5vw, 40px); line-height: 1.05; margin: 0; letter-spacing: .01em; text-wrap: balance; }
+.board h1 a { color: inherit; text-decoration: none; }
+.board .sub { margin: 6px 0 0; font-size: 14px; opacity: .8; }
+.tally { display: flex; gap: 22px; font-family: var(--data); }
+.tally div { display: grid; }
+.tally b { font-size: 26px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.tally span { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; opacity: .75; }
+
+.rail { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
+.rail .wrap { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.rail button { border: 0; background: none; padding: 12px 12px 10px; font-family: var(--data); font-weight: 600; font-size: 15px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); border-bottom: 3px solid transparent; cursor: pointer; white-space: nowrap; }
+.rail button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--pylon); }
+main { padding-block: 20px 60px; }
+.panel[hidden] { display: none; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 14px; }
+.grid2 > *, .scen > * { min-width: 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 14px; }
+.btn { border: 1px solid var(--turf); background: var(--turf); color: #fff; padding: 8px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; }
+.btn.ghost { background: transparent; color: var(--turf); }
+.btn:disabled { opacity: .5; cursor: default; }
+select, input[type=number] { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 7px 10px; }
+.chip { display: inline-block; font-family: var(--data); font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; padding: 2px 8px; border-radius: 99px; background: var(--turf-soft); color: var(--turf); }
+.chip.soon { background: var(--pylon-soft); color: var(--pylon); }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+
+/* scenario cards */
+.scen { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 14px; }
+.scen .card { display: flex; flex-direction: column; gap: 8px; }
+.scen .card h2 { font-size: 20px; }
+.scen .card.live { border-color: var(--turf); box-shadow: 0 0 0 1px var(--turf) inset; }
+.scen .card .go { margin-top: auto; }
+
+/* tables */
+.tw { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; background: var(--surface); }
+th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+th { font-family: var(--data); font-weight: 600; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); position: sticky; top: 0; background: var(--surface); cursor: pointer; white-space: nowrap; }
+tr.cut td { border-bottom: 2px solid var(--pylon); }
+tr.click { cursor: pointer; }
+tr.click:hover td { background: var(--turf-soft); }
+.team { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.team img { width: 22px; height: 22px; object-fit: contain; background: var(--logo-bg); border-radius: 4px; flex: none; }
+.seed { font-family: var(--data); font-weight: 700; color: var(--muted); min-width: 1.6em; display: inline-block; text-align: right; }
+.W { color: var(--win); font-weight: 700; }
+.L { color: var(--loss); font-weight: 700; }
+.bar { height: 8px; background: var(--turf-soft); border-radius: 4px; overflow: hidden; min-width: 60px; }
+.bar i { display: block; height: 100%; background: var(--turf); }
+
+/* week view */
+.games { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 8px; }
+.g { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 4px; }
+.g .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.g .row.win { font-weight: 700; }
+.g .meta { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 6px; }
+.g .rec { font-family: var(--data); color: var(--muted); font-size: 13px; margin-left: 4px; }
+
+/* bracket */
+.bracket { display: grid; grid-template-columns: repeat(5, minmax(170px, 1fr)); gap: 14px; overflow-x: auto; align-items: start; }
+.round h3 { margin-top: 0; }
+.round .sub { font-size: 12px; color: var(--muted); margin: -4px 0 8px; }
+.m { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 10px; overflow: hidden; }
+.m .site { font-size: 11px; color: var(--muted); padding: 4px 8px; border-bottom: 1px solid var(--line); background: var(--bg); }
+.m .s { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; }
+.m .s.win { font-weight: 700; }
+.m .s.bye { color: var(--muted); font-style: italic; }
+.champ { text-align: center; padding: 18px; }
+.champ img { width: 72px; height: 72px; object-fit: contain; background: var(--logo-bg); border-radius: 10px; }
+.champ .name { font-family: var(--display); font-size: 24px; margin-top: 6px; }
+
+.rules li { margin-bottom: 8px; }
+.rules b { font-family: var(--data); letter-spacing: .02em; }
+.foot { color: var(--muted); font-size: 13px; padding-block: 24px; border-top: 1px solid var(--line); }
+@media (max-width: 640px) { .tally { gap: 14px; } .tally b { font-size: 22px; } th, td { padding: 5px 6px; } }
+</style>
+</head>
+<body>
+<header class="board">
+  <div class="wrap">
+    <div>
+      <h1><a href="#home">College Football If You Keep It</a></h1>
+      <p class="sub" id="sub">What the sport could look like, simulated with real ratings.</p>
+    </div>
+    <div class="tally" id="tally"></div>
+  </div>
+</header>
+<nav class="rail" id="rail" hidden><div class="wrap" role="tablist" id="tabs"></div></nav>
+<main class="wrap" id="main"></main>
+<footer class="wrap foot">
+  Ratings and team data come from the <a href="https://zachzc3.github.io/cfb-cross-era-sim/">Cross-Era College Football Simulator</a> (CollegeFootballData.com).
+  Scenarios are hypothetical. <span id="built"></span>
+</footer>
+<script src="data/independent.js"></script>
+<script>
+"use strict";
+const D = window.IND;
+const TEAM = Object.fromEntries(D.teams.map(t => [t.id, t]));
+const IDS = D.teams.map(t => t.id);
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const fmt = (n, d = 0) => Number(n).toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: d });
+const pct = x => x >= 0.995 ? ">99%" : x > 0 && x < 0.005 ? "<1%" : Math.round(x * 100) + "%";
+const logo = id => TEAM[id] ? `<img src="logos/${id}.png" alt="" loading="lazy">` : "";
+const tn = id => TEAM[id] ? `<span class="team">${logo(id)}<span>${esc(TEAM[id].name)}</span></span>` : `<span class="team"><span>${esc(id)}</span></span>`;
+const WEEKDATE = w => { const d = new Date(Date.UTC(2027, 7, 28 + 7 * w)); return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }); };
+const SITE = D.sites;
+function miles(la1, lo1, la2, lo2) {
+  const r = Math.PI / 180, p1 = la1 * r, p2 = la2 * r;
+  return 3958.8 * Math.acos(Math.min(1, Math.sin(p1) * Math.sin(p2) + Math.cos(p1) * Math.cos(p2) * Math.cos((lo2 - lo1) * r)));
+}
+const tmiles = (a, b) => miles(TEAM[a].lat, TEAM[a].lon, TEAM[b].lat, TEAM[b].lon);
+const pairKey = (a, b) => a < b ? a + "|" + b : b + "|" + a;
+
+// ---------- seeded random ----------
+function rng(seed) {
+  let a = seed >>> 0;
+  const next = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  next.normal = () => { let u = 0, v = 0; while (u === 0) u = next(); v = next(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+  return next;
+}
+
+// ---------- min-cost assignment (Hungarian), used for Swiss pairing ----------
+function hungarian(cost) {
+  const n = cost.length, INF = 1e18, u = new Array(n + 1).fill(0), v = new Array(n + 1).fill(0), p = new Array(n + 1).fill(0), way = new Array(n + 1).fill(0);
+  for (let i = 1; i <= n; i++) {
+    p[0] = i; let j0 = 0; const minv = new Array(n + 1).fill(INF), used = new Array(n + 1).fill(false);
+    do {
+      used[j0] = true; const i0 = p[j0]; let delta = INF, j1 = 0;
+      for (let j = 1; j <= n; j++) if (!used[j]) {
+        const cur = cost[i0 - 1][j - 1] - u[i0] - v[j];
+        if (cur < minv[j]) { minv[j] = cur; way[j] = j0; }
+        if (minv[j] < delta) { delta = minv[j]; j1 = j; }
+      }
+      for (let j = 0; j <= n; j++) { if (used[j]) { u[p[j]] += delta; v[j] -= delta; } else minv[j] -= delta; }
+      j0 = j1;
+    } while (p[j0] !== 0);
+    do { const j1 = way[j0]; p[j0] = p[j1]; j0 = j1; } while (j0);
+  }
+  const res = new Array(n);
+  for (let j = 1; j <= n; j++) res[p[j] - 1] = j - 1;
+  return res;
+}
+
+// ---------- the season simulator ----------
+const SD = D.sd, PTS = D.pts, K = 30;   // spread of results and Elo per point (calibrated on real games by the build script), Elo K
+const FIXED_BY_WEEK = {};
+D.games.forEach(g => (FIXED_BY_WEEK[g.wk] = FIXED_BY_WEEK[g.wk] || []).push(g));
+const SCHEDULED = new Set(D.games.map(g => pairKey(g.home, g.away)).concat(D.openers.map(o => pairKey(o.a, o.b))));
+const PLAYOFF_DATES = { r1: "Sat Dec 4", r2: "Sat Dec 11", qf: "Sat Dec 18", sf: "Sat Jan 1", f: "Sat Jan 8" };
+
+function simulateSeason(seed, keepLog = true) {
+  const R = rng(seed), elo = {}, rec = {}, log = [], swissPairs = {};
+  IDS.forEach(id => { elo[id] = TEAM[id].elo; rec[id] = { w: 0, l: 0 }; });
+  const snapshot = {};
+  function play(a, b, home, wk, type, site) {   // home: 1 = a hosts, 0 = neutral
+    const eb = b === "G6" ? D.g6elo : elo[b];
+    const spread = (elo[a] - eb + D.hfa * home) / PTS;
+    let m = spread + SD * R.normal();
+    if (Math.abs(m) < 0.5) m = R() < 0.5 ? -3 : 3;
+    const pa = Math.max(0, Math.round(27 + m / 2 + 4 * R.normal() / 2)), pb = Math.max(0, pa - Math.round(m));
+    let sa = pa, sb = pb; if (sa === sb) sa += 3;
+    const aWon = sa > sb, diff = Math.abs(sa - sb);
+    const winElo = aWon ? elo[a] + D.hfa * home : eb, loseElo = aWon ? eb : elo[a] + D.hfa * home;
+    const exp = 1 / (1 + Math.pow(10, -(elo[a] + D.hfa * home - eb) / 400));
+    const mult = Math.log(diff + 1) * 2.2 / ((winElo - loseElo) * 0.001 + 2.2);
+    const delta = K * mult * ((aWon ? 1 : 0) - exp);
+    elo[a] += delta; rec[a][aWon ? "w" : "l"]++;
+    if (b !== "G6") { elo[b] -= delta; rec[b][aWon ? "l" : "w"]++; }
+    if (keepLog) log.push({ wk, a, b, home, type, site, sa, sb, recA: aWon ? `${rec[a].w}-${rec[a].l}` : `${rec[a].w}-${rec[a].l}`, recB: b === "G6" ? "" : `${rec[b].w}-${rec[b].l}` });
+    return aWon ? a : b;
+  }
+  for (let wk = 0; wk <= 13; wk++) {
+    if (wk >= 10 && wk <= 12) {   // Swiss Week: pair from the standings two weeks earlier
+      const snap = snapshot[wk - 2], homes = IDS.filter(id => D.swissHome[id].includes(wk)), aways = IDS.filter(id => !D.swissHome[id].includes(wk));
+      const cost = homes.map(h => aways.map(a => {
+        if (SCHEDULED.has(pairKey(h, a)) || swissPairs[pairKey(h, a)]) return 1e9;
+        return 100 * Math.abs(snap.rec[h].w - snap.rec[a].w) + 0.3 * Math.abs(snap.elo[h] - snap.elo[a]) + tmiles(h, a) / 400;
+      }));
+      const asg = hungarian(cost);
+      homes.forEach((h, i) => { const a = aways[asg[i]]; swissPairs[pairKey(h, a)] = { wk, h, a, hr: `${snap.rec[h].w}-${snap.rec[h].l}`, ar: `${snap.rec[a].w}-${snap.rec[a].l}` }; play(h, a, 1, wk, "Swiss", ""); });
+    }
+    D.openers.filter(o => o.wk === wk).forEach(o => play(o.a, o.b, o.type === "Challenge Game" ? 1 : 0, wk, o.type, o.site));
+    IDS.forEach(id => { if (D.g6wk[id] === wk) play(id, "G6", 1, wk, "Group of Six", ""); });
+    (FIXED_BY_WEEK[wk] || []).forEach(g => play(g.home, g.away, 1, wk, g.type, ""));
+    snapshot[wk] = { elo: { ...elo }, rec: JSON.parse(JSON.stringify(rec)) };
+  }
+  // rankings: Playoff Index = average of power-rating rank and record rank
+  const iprRank = {}, recRank = {};
+  [...IDS].sort((x, y) => elo[y] - elo[x]).forEach((id, i) => iprRank[id] = i + 1);
+  [...IDS].sort((x, y) => rec[y].w - rec[x].w || elo[y] - elo[x]).forEach((id, i) => recRank[id] = i + 1);
+  const order = [...IDS].sort((x, y) => (iprRank[x] + recRank[x]) - (iprRank[y] + recRank[y]) || iprRank[x] - iprRank[y]);
+  const seeds = order.slice(0, 24);
+  // 24-team playoff: seeds 1-8 get byes
+  const games = [];
+  const pg = (round, a, b, host, site) => {
+    const w = play(a, b, host ? 1 : 0, round, "Playoff", site);
+    games.push({ round, a, b, w, sa: log.length ? log[log.length - 1].sa : 0, sb: log.length ? log[log.length - 1].sb : 0, site, host: host ? a : null });
+    return w;
+  };
+  const S = i => seeds[i - 1];
+  const r1 = {}; [[9, 24], [10, 23], [11, 22], [12, 21], [13, 20], [14, 19], [15, 18], [16, 17]].forEach(([x, y]) => r1[x] = pg("r1", S(x), S(y), true, `${TEAM[S(x)].name} campus`));
+  const r2pairs = [[1, 16], [8, 9], [4, 13], [5, 12], [2, 15], [7, 10], [3, 14], [6, 11]];
+  const r2 = r2pairs.map(([top, low]) => pg("r2", S(top), r1[low], true, `${TEAM[S(top)].name} campus`));
+  const qfSites = ["Cotton", "Orange", "Fiesta", "Peach"];
+  const qf = [0, 1, 2, 3].map(i => pg("qf", r2[2 * i], r2[2 * i + 1], false, SITE[qfSites[i]].name));
+  const sf = [pg("sf", qf[0], qf[1], false, SITE.Rose.name), pg("sf", qf[2], qf[3], false, SITE.Sugar.name)];
+  const champ = pg("f", sf[0], sf[1], false, "National Championship");
+  return { seed, elo, rec, log, swissPairs, order, seeds, iprRank, recRank, games, champ, r1, r2, qf, sf };
+}
+
+// ---------- state ----------
+const state = { tab: "overview", sim: null, simSeed: 2027, week: 0, team: IDS.find(id => TEAM[id].name === "Georgia"), odds: null, sort: {} };
+
+// ---------- views ----------
+const SCENARIOS = [
+  { id: "independent", live: true, title: "Everyone's Independent", tag: "24-team playoff",
+    d: "All 68 power programs go independent in football. Up to three protected rivals each, regional games, and three Swiss Weeks in November that pair teams by record. No conferences, no automatic bids: a 24-team playoff by ranking." },
+  { id: "bigten24", title: "The 24-Team Big Ten", tag: "4 pods", d: "A Big Ten super conference in four geographic pods, with a protected crossover rival and a full rotation." },
+  { id: "noDivisions", title: "No Divisions, 0-3 Rivals", tag: "Big Ten", d: "One 24-team table, everyone plays everyone in four years, and only real rivalries are protected." },
+  { id: "eighty", title: "80 Teams, 8 Conferences", tag: "Bowls in Week 1", d: "Eight regional conferences of ten, a full round robin, and the bowl games moved to the season's opening weeks." },
+  { id: "divisions", title: "80 Teams, NFL-Style", tag: "5 x 4 x 4", d: "Five conferences of four-team divisions, a rotating division, place-based games and open non-conference slots." },
+  { id: "pcsa2032", title: "2032 Under the PCSA", tag: "Projection", d: "If the Protect College Sports Act becomes law: 19-team caps, the $700 million rule and what the map looks like in 2032." },
+];
+function viewHome() {
+  $("#rail").hidden = true;
+  $("#sub").textContent = "What the sport could look like, simulated with real ratings.";
+  $("#tally").innerHTML = `<div><b>${SCENARIOS.filter(s => s.live).length}</b><span>Live</span></div><div><b>${SCENARIOS.length - 1}</b><span>Coming</span></div>`;
+  $("#main").innerHTML = `
+    <p class="lead">Pick a scenario. Each one rebuilds the sport a different way, then simulates it with real Elo ratings from the end of the 2026 season.</p>
+    <div class="scen">${SCENARIOS.map(s => `
+      <article class="card ${s.live ? "live" : ""}">
+        <div>${s.live ? `<span class="chip">Live</span>` : `<span class="chip soon">Coming soon</span>`} <span class="chip">${esc(s.tag)}</span></div>
+        <h2>${esc(s.title)}</h2>
+        <p class="muted small" style="margin:0">${esc(s.d)}</p>
+        ${s.live ? `<a class="btn go" href="#${s.id}" style="text-decoration:none;text-align:center">Open scenario</a>` : ""}
+      </article>`).join("")}</div>`;
+}
+
+const TABS = [["overview", "Overview"], ["season", "Season"], ["bracket", "Bracket"], ["odds", "Odds"], ["schedule", "Schedules"], ["rivals", "Rivals"], ["teams", "Teams"]];
+function viewIndependent(tab) {
+  state.tab = tab || state.tab;
+  if (!state.sim) state.sim = simulateSeason(state.simSeed);
+  $("#rail").hidden = false;
+  $("#tabs").innerHTML = TABS.map(([k, l]) => `<button role="tab" aria-selected="${k === state.tab}" data-tab="${k}">${l}</button>`).join("");
+  $("#sub").textContent = "Everyone's Independent: 68 power programs, no conferences, a 24-team playoff.";
+  const prot = D.rivalries.filter(r => r.protected).length;
+  $("#tally").innerHTML = `<div><b>68</b><span>Teams</span></div><div><b>${prot}</b><span>Protected rivals</span></div><div><b>24</b><span>Playoff</span></div>`;
+  ({ overview, season, bracket, odds, schedule, rivals, teams })[state.tab]();
+}
+
+function overview() {
+  const prot = D.rivalries.filter(r => r.protected), iconic = D.rivalries.filter(r => r.w === 10);
+  $("#main").innerHTML = `
+    <div class="grid2">
+      <section class="card">
+        <h2>The rules</h2>
+        <ul class="rules">
+          <li><b>Who.</b> All 68 power programs (the 2026 SEC, Big Ten, Big 12 and ACC, plus Notre Dame) are football independents. Conferences keep every other sport.</li>
+          <li><b>Season.</b> 12 games over 14 Saturdays, Week 0 (Aug 28) to Week 13 (Nov 27), two byes, no FCS opponents.</li>
+          <li><b>Opener (Weeks 0-2).</b> Matched by last season's ranking: #1 vs #2 in the Presidents Cup, then Dublin, London and the Aflac Kickoff, then 19 bowls in order of prestige (NFL-stadium bowls on Labor Day weekend). Teams ranked 47-68 play on-campus Challenge Games.</li>
+          <li><b>Group of Six game.</b> One home game in the early weeks.</li>
+          <li><b>Seven fixed games (Weeks 3-9 and 13).</b> Up to three protected heritage rivals, real rivalries only, then regional games against nearby teams of similar strength.</li>
+          <li><b>Swiss Weeks (10-12).</b> Home or away is set before the season. Opponents are paired two weeks out from the standings: same record first, then the closest rating, then the shortest trip, never a rematch.</li>
+          <li><b>Rivalry week (13).</b> Every team plays a fixed game; The Game and the Iron Bowl are locked there.</li>
+          <li><b>Rankings.</b> The Independent Power Rating is Elo that moves after every game. The Playoff Index averages a team's power-rating rank and its record rank.</li>
+          <li><b>Playoff: 24 teams.</b> Seeds 1-8 get a bye. First round Dec 4 on campus (9 vs 24 ... 16 vs 17), second round Dec 11 at seeds 1-8, quarterfinals Dec 18 at the Cotton, Orange, Fiesta and Peach, semifinals Jan 1 at the Rose and Sugar, title Jan 8.</li>
+        </ul>
+      </section>
+      <section class="card">
+        <h2>By the numbers</h2>
+        <div class="tw"><table><tbody>
+          <tr><td>Protected rival pairs</td><td class="n">${prot.length}</td></tr>
+          <tr><td>Teams with 0 / 1 / 2 / 3 protected rivals</td><td class="n">${[0, 1, 2, 3].map(k => IDS.filter(id => prot.filter(r => r.a === id || r.b === id).length === k).length).join(" / ")}</td></tr>
+          <tr><td>Iconic rivalries protected</td><td class="n">${iconic.filter(r => r.protected).length} of ${iconic.length}</td></tr>
+          <tr><td>Rivalries revived (not annual in 2025)</td><td class="n">${prot.filter(r => !r.cur).length}</td></tr>
+          <tr><td>Group of Six opponent rating (Elo)</td><td class="n">${D.g6elo}</td></tr>
+          <tr><td>Home-field advantage (Elo)</td><td class="n">${D.hfa}</td></tr>
+          <tr><td>Elo points per point of spread / spread of results</td><td class="n">${D.pts} / ${D.sd}</td></tr>
+        </tbody></table></div>
+        <h3>2027 openers</h3>
+        <div class="tw"><table><tbody>${D.openers.filter(o => o.type !== "Bowl" && o.type !== "Challenge Game").map(o => `<tr><td>${esc(SITE[o.site].name)}<div class="muted small">${esc(SITE[o.site].city)} · Week ${o.wk}</div></td><td>${tn(o.a)}</td><td>${tn(o.b)}</td></tr>`).join("")}</tbody></table></div>
+        <p class="muted small">The Presidents Cup should be last season's champion and runner-up. The 2026 playoff hasn't been played, so the openers use end-of-2026 Elo order.</p>
+      </section>
+    </div>`;
+}
+
+function simControls() {
+  return `<div class="actions">
+    <button class="btn" data-act="sim">Simulate a new season</button>
+    <label class="small muted">Seed <input type="number" id="seed" value="${state.sim.seed}" style="width:110px"></label>
+    <button class="btn ghost" data-act="seed">Replay seed</button>
+    <span class="muted small">Champion: ${tn(state.sim.champ)}</span>
+  </div>`;
+}
+
+function season() {
+  const S = state.sim, wk = state.week;
+  const games = S.log.filter(g => g.wk === wk);
+  const swiss = Object.values(S.swissPairs).filter(p => p.wk === wk);
+  const label = w => w === 0 ? "Week 0" : `Week ${w}`;
+  const card = g => {
+    const aw = g.sa > g.sb, site = g.site && SITE[g.site] ? SITE[g.site].name : (g.type === "Challenge Game" || g.home ? `at ${TEAM[g.a].name}` : "");
+    const sw = g.type === "Swiss" ? swiss.find(p => p.h === g.a) : null;
+    const bTeam = g.b === "G6" ? `<span class="team"><span>Group of Six opponent</span></span>` : tn(g.b);
+    return `<div class="g">
+      <div class="row ${aw ? "win" : ""}"><span>${tn(g.a)}${sw ? `<span class="rec">(${sw.hr})</span>` : ""}</span><span class="num">${g.sa}</span></div>
+      <div class="row ${aw ? "" : "win"}"><span>${bTeam}${sw ? `<span class="rec">(${sw.ar})</span>` : ""}</span><span class="num">${g.sb}</span></div>
+      <div class="meta"><span>${esc(g.type)}</span><span>${esc(site)}</span></div></div>`;
+  };
+  const rows = S.order.map((id, i) => `<tr class="click ${i === 23 ? "cut" : ""}" data-team="${id}"><td class="n">${i + 1}</td><td>${tn(id)}</td><td class="n">${S.rec[id].w}-${S.rec[id].l}</td><td class="n">${Math.round(S.elo[id])}</td><td class="n">${S.iprRank[id]}</td><td class="n">${S.recRank[id]}</td><td class="n">${((S.iprRank[id] + S.recRank[id]) / 2).toFixed(1)}</td><td>${i < 8 ? "Bye" : i < 24 ? "First round" : ""}</td></tr>`).join("");
+  $("#main").innerHTML = `${simControls()}
+    <div class="actions">${Array.from({ length: 14 }, (_, w) => `<button class="btn ${w === wk ? "" : "ghost"}" data-week="${w}" style="padding:5px 9px">${w}</button>`).join("")}</div>
+    <h2>${label(wk)} <span class="muted small">${WEEKDATE(wk)}${wk >= 10 && wk <= 12 ? " · Swiss Week: paired from the standings after Week " + (wk - 2) : wk === 13 ? " · Rivalry week" : ""}</span></h2>
+    <div class="games">${games.map(card).join("")}</div>
+    <h3>Final ranking</h3>
+    <p class="muted small">Playoff Index = average of power-rating rank and record rank. The line marks the 24-team cut. Tap a team for its schedule.</p>
+    <div class="tw"><table><thead><tr><th class="n">#</th><th>Team</th><th class="n">Record</th><th class="n">IPR</th><th class="n">IPR rank</th><th class="n">Record rank</th><th class="n">Index</th><th>Playoff</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function bracket() {
+  const S = state.sim, seedOf = {}; S.seeds.forEach((id, i) => seedOf[id] = i + 1);
+  const g = r => S.games.filter(x => x.round === r);
+  const side = (id, win, score) => `<div class="s ${win ? "win" : ""}"><span class="team"><span class="seed">${seedOf[id]}</span>${logo(id)}<span>${esc(TEAM[id].name)}</span></span><span class="num">${score}</span></div>`;
+  const match = x => `<div class="m"><div class="site">${esc(x.site)}</div>${side(x.a, x.w === x.a, x.sa)}${side(x.b, x.w === x.b, x.sb)}</div>`;
+  const byes = S.seeds.slice(0, 8);
+  $("#main").innerHTML = `${simControls()}
+    <div class="bracket">
+      <div class="round"><h3>First round</h3><div class="sub">${PLAYOFF_DATES.r1} · higher seed hosts</div>${g("r1").map(match).join("")}
+        <h3>Byes</h3>${byes.map(id => `<div class="m"><div class="s bye"><span class="team"><span class="seed">${seedOf[id]}</span>${logo(id)}<span>${esc(TEAM[id].name)}</span></span><span class="num">${S.rec[id].w}-${S.rec[id].l}</span></div></div>`).join("")}</div>
+      <div class="round"><h3>Second round</h3><div class="sub">${PLAYOFF_DATES.r2} · seeds 1-8 host</div>${g("r2").map(match).join("")}</div>
+      <div class="round"><h3>Quarterfinals</h3><div class="sub">${PLAYOFF_DATES.qf} · New Year's Six</div>${g("qf").map(match).join("")}</div>
+      <div class="round"><h3>Semifinals</h3><div class="sub">${PLAYOFF_DATES.sf}</div>${g("sf").map(match).join("")}</div>
+      <div class="round"><h3>Championship</h3><div class="sub">${PLAYOFF_DATES.f}</div>${g("f").map(match).join("")}
+        <div class="card champ">${logo(S.champ).replace('loading="lazy"', "")}<div class="name">${esc(TEAM[S.champ].name)}</div><div class="muted">${S.rec[S.champ].w}-${S.rec[S.champ].l} · seed ${seedOf[S.champ]}</div></div></div>
+    </div>`;
+}
+
+function runOdds(n) {
+  const btn = $("#oddsGo"); if (btn) btn.disabled = true;
+  const acc = Object.fromEntries(IDS.map(id => [id, { w: 0, po: 0, bye: 0, qf: 0, sf: 0, f: 0, ch: 0 }]));
+  let done = 0; const base = (Date.now() % 1e9) | 0;
+  const step = () => {
+    const end = Math.min(n, done + 25);
+    for (; done < end; done++) {
+      const S = simulateSeason(base + done * 7919, false);
+      IDS.forEach(id => acc[id].w += S.rec[id].w);
+      S.seeds.forEach((id, i) => { acc[id].po++; if (i < 8) acc[id].bye++; });
+      S.games.filter(g => g.round === "qf").forEach(g => { acc[g.a].qf++; acc[g.b].qf++; });
+      S.games.filter(g => g.round === "sf").forEach(g => { acc[g.a].sf++; acc[g.b].sf++; });
+      S.games.filter(g => g.round === "f").forEach(g => { acc[g.a].f++; acc[g.b].f++; });
+      acc[S.champ].ch++;
+    }
+    const p = $("#oddsProg"); if (p) p.textContent = `${done} of ${n} seasons`;
+    if (done < n) setTimeout(step, 0);
+    else { state.odds = { n, acc }; if (state.tab === "odds") odds(); }
+  };
+  step();
+}
+function odds() {
+  const O = state.odds;
+  const head = `<div class="actions"><button class="btn" id="oddsGo" data-act="odds">Simulate 1,000 seasons</button><span class="muted small" id="oddsProg">${O ? `${fmt(O.n)} seasons` : "Not run yet"}</span></div>`;
+  if (!O) { $("#main").innerHTML = head + `<p class="lead">Run the whole 2027 season a thousand times, Swiss Weeks and playoff included, to see each team's odds.</p>`; return; }
+  const rows = IDS.map(id => ({ id, ...O.acc[id] })).sort((a, b) => b.ch - a.ch || b.po - a.po);
+  const cell = x => `<td class="n">${pct(x / O.n)}</td>`;
+  $("#main").innerHTML = head + `<div class="tw"><table><thead><tr><th>Team</th><th class="n">Pre Elo</th><th class="n">Avg wins</th><th class="n">Playoff</th><th class="n">Bye</th><th class="n">Quarters</th><th class="n">Semis</th><th class="n">Final</th><th class="n">Title</th><th></th></tr></thead><tbody>${rows.map(r => `<tr class="click" data-team="${r.id}"><td>${tn(r.id)}</td><td class="n">${TEAM[r.id].elo}</td><td class="n">${(r.w / O.n).toFixed(1)}</td>${cell(r.po)}${cell(r.bye)}${cell(r.qf)}${cell(r.sf)}${cell(r.f)}${cell(r.ch)}<td><div class="bar"><i style="width:${Math.min(100, 100 * r.ch / O.n * 4)}%"></i></div></td></tr>`).join("")}</tbody></table></div>`;
+}
+
+function teamSchedule(id) {
+  const S = state.sim, rows = [];
+  for (let w = 0; w <= 13; w++) {
+    const g = S.log.find(x => x.wk === w && (x.a === id || x.b === id));
+    if (!g) { rows.push(`<tr><td class="n">${w}</td><td>${WEEKDATE(w)}</td><td class="muted">Bye</td><td></td><td></td><td></td></tr>`); continue; }
+    const me = g.a === id, opp = me ? g.b : g.a, my = me ? g.sa : g.sb, th = me ? g.sb : g.sa;
+    const where = g.site && SITE[g.site] ? `n · ${SITE[g.site].name}` : (me ? "vs" : "@");
+    const oppCell = opp === "G6" ? "Group of Six opponent" : tn(opp);
+    rows.push(`<tr><td class="n">${w}</td><td>${WEEKDATE(w)}</td><td>${esc(where)} ${oppCell}</td><td>${esc(g.type)}</td><td class="${my > th ? "W" : "L"}">${my > th ? "W" : "L"} ${my}-${th}</td><td class="n">${me ? g.recA : g.recB}</td></tr>`);
+  }
+  S.games.filter(g => g.a === id || g.b === id).forEach(g => {
+    const me = g.a === id, opp = me ? g.b : g.a, my = me ? g.sa : g.sb, th = me ? g.sb : g.sa;
+    rows.push(`<tr><td class="n">—</td><td>${PLAYOFF_DATES[g.round]}</td><td>${g.host === id ? "vs" : g.host ? "@" : "n"} ${tn(opp)} <span class="muted small">${esc(g.site)}</span></td><td>Playoff</td><td class="${my > th ? "W" : "L"}">${my > th ? "W" : "L"} ${my}-${th}</td><td></td></tr>`);
+  });
+  return rows.join("");
+}
+function schedule() {
+  const id = state.team, S = state.sim, t = TEAM[id];
+  const prot = D.rivalries.filter(r => r.protected && (r.a === id || r.b === id));
+  const seedNo = S.seeds.indexOf(id) + 1;
+  $("#main").innerHTML = `${simControls()}
+    <div class="actions"><select id="teamPick">${[...IDS].sort((a, b) => TEAM[a].name.localeCompare(TEAM[b].name)).map(x => `<option value="${x}" ${x === id ? "selected" : ""}>${esc(TEAM[x].name)}</option>`).join("")}</select></div>
+    <div class="grid2">
+      <section class="card">
+        <h2>${tn(id)}</h2>
+        <p class="muted small" style="margin:4px 0 10px">${esc(t.stadium)} · ${esc(t.city)} · 2026: ${esc(t.conf)}, Elo ${t.elo26} · 2027 preseason Elo ${t.elo}</p>
+        <table><tbody>
+          <tr><td>Simulated record</td><td class="n">${S.rec[id].w}-${S.rec[id].l}</td></tr>
+          <tr><td>Final ranking</td><td class="n">${S.order.indexOf(id) + 1}</td></tr>
+          <tr><td>Playoff</td><td class="n">${seedNo ? "Seed " + seedNo + (seedNo <= 8 ? " (bye)" : "") : "Missed"}</td></tr>
+          <tr><td>Protected rivals</td><td>${prot.length ? prot.map(r => `${tn(r.a === id ? r.b : r.a)} <span class="muted small">${esc(r.name)}</span>`).join("<br>") : "None"}</td></tr>
+          <tr><td>Swiss Week home slots</td><td class="n">${D.swissHome[id].map(w => "Week " + w).join(", ")}</td></tr>
+        </tbody></table>
+      </section>
+      <section class="card"><h2>Season</h2><div class="tw"><table><thead><tr><th class="n">Wk</th><th>Date</th><th>Opponent</th><th>Type</th><th>Result</th><th class="n">Record</th></tr></thead><tbody>${teamSchedule(id)}</tbody></table></div></section>
+    </div>`;
+}
+
+function rivals() {
+  const rows = [...D.rivalries].sort((a, b) => b.protected - a.protected || b.w - a.w || a.name.localeCompare(b.name));
+  $("#main").innerHTML = `<p class="lead">Every tracked rivalry between two power programs. Protected rivalries are played every year; the rest can still happen as regional or Swiss games.</p>
+    <div class="tw"><table><thead><tr><th>Rivalry</th><th>Team</th><th>Team</th><th class="n">Weight</th><th>Status</th><th>vs. 2025</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.name)}</td><td>${tn(r.a)}</td><td>${tn(r.b)}</td><td class="n">${r.w}</td><td>${r.protected ? "<b>Protected</b>" : '<span class="muted">Not protected</span>'}</td><td>${r.protected ? (r.cur ? "Kept" : "Revived") : (r.cur ? "Lost" : "Still dormant")}</td></tr>`).join("")}</tbody></table></div>`;
+}
+
+function teams() {
+  const rows = [...IDS].sort((a, b) => TEAM[b].elo - TEAM[a].elo);
+  $("#main").innerHTML = `<p class="lead">The 68 independents. Preseason Elo is the end-of-2026 rating pulled a third of the way back to 1500, as the Cross-Era Simulator does each offseason.</p>
+    <div class="tw"><table><thead><tr><th class="n">#</th><th>Team</th><th>2026 conference</th><th class="n">2026 Elo</th><th class="n">2027 pre Elo</th><th>Protected rivals</th><th>Opener</th></tr></thead><tbody>${rows.map((id, i) => {
+      const prot = D.rivalries.filter(r => r.protected && (r.a === id || r.b === id)).map(r => TEAM[r.a === id ? r.b : r.a].name);
+      const o = D.openers.find(x => x.a === id || x.b === id), opp = o.a === id ? o.b : o.a;
+      const ev = o.type === "Challenge Game" ? "Challenge Game" : SITE[o.site].name;
+      return `<tr class="click" data-team="${id}"><td class="n">${i + 1}</td><td>${tn(id)}</td><td>${esc(TEAM[id].conf)}</td><td class="n">${TEAM[id].elo26}</td><td class="n">${TEAM[id].elo}</td><td class="small">${esc(prot.join(", ") || "None")}</td><td class="small">${esc(ev)} vs ${esc(TEAM[opp].name)}</td></tr>`;
+    }).join("")}</tbody></table></div>`;
+}
+
+// ---------- routing and events ----------
+function route() {
+  const [page, tab] = location.hash.replace(/^#/, "").split("/");
+  if (page === "independent") viewIndependent(TABS.some(t => t[0] === tab) ? tab : "overview");
+  else viewHome();
+  window.scrollTo(0, 0);
+}
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-tab],[data-act],[data-week],[data-team]");
+  if (!t) return;
+  if (t.dataset.tab) { location.hash = "#independent/" + t.dataset.tab; return; }
+  if (t.dataset.week !== undefined) { state.week = +t.dataset.week; season(); return; }
+  if (t.dataset.team) { state.team = t.dataset.team; location.hash = "#independent/schedule"; return; }
+  const act = t.dataset.act;
+  if (act === "sim") { state.sim = simulateSeason((Math.random() * 1e9) | 0); viewIndependent(); }
+  if (act === "seed") { const v = parseInt($("#seed").value, 10); if (Number.isFinite(v)) { state.sim = simulateSeason(v); viewIndependent(); } }
+  if (act === "odds") runOdds(1000);
+});
+document.addEventListener("change", e => { if (e.target.id === "teamPick") { state.team = e.target.value; schedule(); } });
+window.addEventListener("hashchange", route);
+$("#built").textContent = `Scenario data built ${D.built}.`;
+route();
+</script>
+</body>
+</html>
