@@ -107,7 +107,7 @@ td.opp .note { display: block; margin-left: 1.7em; font-size: 12px; color: var(-
 .g .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .g .row.win { font-weight: 700; }
 .g .meta { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 6px; }
-.g .rec { font-family: var(--data); color: var(--muted); font-size: 13px; margin-left: 4px; }
+.g .rec { font-family: var(--data); color: var(--muted); font-size: 13px; font-weight: 500; margin-left: -2px; white-space: nowrap; }
 
 /* bracket */
 .bracket { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(175px, 1fr); gap: 14px; overflow-x: auto; align-items: start; }
@@ -863,6 +863,8 @@ function simControls() {
     <span class="muted small">Champion: ${tn(state.sim.champ)}</span>
   </div>`;
 }
+// the record sits inside the team's line, centered with the logo and name
+const withRec = (html, rec) => rec ? html.replace(/<\/span>$/, `<span class="rec">${rec}</span></span>`) : html;
 function season() {
   const S = state.sim, hasSpring = state.sch.spring.length > 0;
   if (state.week === "spring" && !hasSpring) state.week = 0;
@@ -872,8 +874,8 @@ function season() {
     const sw = g.type === "Swiss" ? S.swiss.find(p => p.wk === wk && p.h === g.a) : null;
     const bTeam = tn(g.b);
     return `<div class="g">
-      <div class="row ${aw ? "win" : ""}"><span>${tn(g.a)}${sw ? `<span class="rec">(${sw.hr})</span>` : ""}</span><span class="num">${g.sa}</span></div>
-      <div class="row ${aw ? "" : "win"}"><span>${bTeam}${sw ? `<span class="rec">(${sw.ar})</span>` : ""}</span><span class="num">${g.sb}</span></div>
+      <div class="row ${aw ? "win" : ""}">${withRec(tn(g.a), sw && sw.hr)}<span class="num">${g.sa}</span></div>
+      <div class="row ${aw ? "" : "win"}">${withRec(bTeam, sw && sw.ar)}<span class="num">${g.sb}</span></div>
       <div class="meta"><span>${esc(g.type)}</span><span>${esc(site)}</span></div></div>`;
   };
   const N = state.cfg.playoff, P = 1 << Math.ceil(Math.log2(N)), nBye = P - N;
