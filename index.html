@@ -80,6 +80,9 @@ select, input[type=number] { border: 1px solid var(--line); background: var(--su
 .mconf .mh { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
 .mconf .mh input { flex: 1; min-width: 0; font-family: var(--data); font-weight: 700; font-size: 19px; letter-spacing: .03em; text-transform: uppercase; border: 1px dashed transparent; background: none; padding: 1px 4px; border-radius: 6px; }
 .mconf .mh input:hover, .mconf .mh input:focus { border-color: var(--line); background: var(--bg); }
+.mconf .mh input, .mdvn { cursor: text; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%238a978e' d='M3 17.2V21h3.8L17.8 10 14 6.2zM20.7 7a1 1 0 0 0 0-1.4l-2.3-2.3a1 1 0 0 0-1.4 0l-1.8 1.8L19 8.8z'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right 4px center !important; background-size: 13px !important; padding-right: 20px !important; }
+.mdvn { font: inherit; letter-spacing: inherit; text-transform: uppercase; color: inherit; border: 1px dashed transparent; border-bottom-color: var(--line); background: none; border-radius: 4px; padding: 0 3px; width: calc(var(--n, 10) * 1.3ch + 30px); min-width: 7ch; max-width: 75%; }
+.mdvn:hover, .mdvn:focus { border-color: var(--line); background-color: var(--bg); color: var(--ink); }
 .mconf .mh small { color: var(--muted); white-space: nowrap; font-size: 12px; }
 .mconf .mx { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 18px; line-height: 1; padding: 0 4px; }
 .mdiv { border: 1px dashed transparent; border-radius: 8px; padding: 4px; transition: background .15s, border-color .15s; }
@@ -1292,6 +1295,7 @@ function mNorm(c) {
   if (!c || c.v !== 1) c = {};
   c = { ...MDEF(), ...c };
   c.dv = { div: {}, pod: {}, ...(c.dv || {}) };
+  c.dn = c.dn && typeof c.dn === "object" ? c.dn : {};
   c.out = [...new Set(Array.isArray(c.out) ? c.out : [])].filter(t => BASE.includes(t));
   c.add = [...new Set(Array.isArray(c.add) ? c.add : [])].filter(t => G6IDS.includes(t));
   mSetField(c);
@@ -1311,6 +1315,8 @@ function mNorm(c) {
   mEnsureDivs(c);
   return c;
 }
+// division and pod names: yours if you renamed them, otherwise the compass name
+const mDvName = (k, i, c = mstate.cfg) => ((c.dn[k] || {})[c.struct] || [])[i] || MDIV[c.struct][i];
 function mSetField(c) { const out = new Set(c.out); MF = BASE.filter(t => !out.has(t)).concat(c.add); MFS = new Set(MF); }
 function mLoad() { try { return mNorm(JSON.parse(localStorage.getItem(MKEY))); } catch (e) { return mNorm(null); } }
 function mSave(c) { try { localStorage.setItem(MKEY, JSON.stringify(c)); } catch (e) { /* settings just don't persist */ } }
@@ -1702,7 +1708,7 @@ function mHull(P) {   // convex hull (monotone chain)
 function mMap() {
   if (!window.USMAP) { mLoadMap(); return `<section class="card mmap"><h2>Map</h2><p class="muted small">Loading the map…</p></section>`; }
   const c = mstate.cfg, S = mstate.sch, M = USMAP, nd = MDIV[c.struct].length, groups = [];
-  c.confs.forEach(cf => { for (let i = 0; i < nd; i++) { const ids = S.mem[cf.k].filter(t => c.struct === "none" || S.dvOf(t) === i); if (ids.length) groups.push({ k: cf.k, i, ids, col: mDivCol(cf.k, i), name: cf.n + (c.struct === "none" ? "" : " " + MDIV[c.struct][i]) }); } });
+  c.confs.forEach(cf => { for (let i = 0; i < nd; i++) { const ids = S.mem[cf.k].filter(t => c.struct === "none" || S.dvOf(t) === i); if (ids.length) groups.push({ k: cf.k, i, ids, col: mDivCol(cf.k, i), name: cf.n + (c.struct === "none" ? "" : " " + mDvName(cf.k, i)) }); } });
   const blobs = groups.map(g => { const h = mHull(g.ids.map(usXY)); return h.length >= 3 ? `<polygon points="${h.map(q => q.map(v => v.toFixed(1)).join(",")).join(" ")}" fill="${g.col}" stroke="${g.col}"/>` : h.map(q => `<circle cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="12" fill="${g.col}"/>`).join(""); }).join("");
   const dots = groups.flatMap(g => g.ids.map(t => ({ t, g, xy: usXY(t) }))).sort((x, y) => x.xy[1] - y.xy[1]).map(({ t, g, xy: [x, y] }) =>
     `<g class="mdot" data-mteam="${t}"><title>${esc(TEAM[t].name)} · ${esc(g.name)}</title><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="10.5" fill="#fff" stroke="${g.col}" stroke-width="4.5"/><image href="logos/${t}.png" x="${(x - 7).toFixed(1)}" y="${(y - 7).toFixed(1)}" width="14" height="14"/></g>`).join("");
@@ -1732,7 +1738,7 @@ function mConferences() {
     let far = 0; for (let i = 0; i < M.length; i++) for (let j = i + 1; j < M.length; j++) far = Math.max(far, tmiles(M[i], M[j]));
     const sortT = ids => [...ids].sort((a, b) => D.rank26[a] - D.rank26[b]);
     const body = c.struct === "none" ? `<div class="mdiv" data-i="0"><div class="mm">${sortT(M).map(mMarble).join("")}</div>${here(cf.k, null)}</div>`
-      : MDIV[c.struct].map((dn, i) => { const d = M.filter(t => S.dvOf(t) === i); return `<div class="mdiv" data-i="${i}"><span><i class="mdc" style="background:${mDivCol(cf.k, i)}"></i>${dn} <small>${d.length}</small></span><div class="mm">${sortT(d).map(mMarble).join("")}</div>${here(cf.k, i)}</div>`; }).join("");
+      : MDIV[c.struct].map((dn, i) => { const d = M.filter(t => S.dvOf(t) === i); return `<div class="mdiv" data-i="${i}"><span><i class="mdc" style="background:${mDivCol(cf.k, i)}"></i><input class="mdvn" data-mdvren="${cf.k}" data-i="${i}" value="${esc(mDvName(cf.k, i))}" style="--n:${mDvName(cf.k, i).length}" maxlength="24" aria-label="${S.unit} name"> <small>${d.length}</small></span><div class="mm">${sortT(d).map(mMarble).join("")}</div>${here(cf.k, i)}</div>`; }).join("");
     return `<section class="mconf" data-k="${cf.k}" style="--cc:${MCOL[ci % MCOL.length]}">
       <div class="mh"><input data-mren="${cf.k}" value="${esc(cf.n)}" maxlength="28" aria-label="Conference name"><small>${M.length} teams</small>${c.confs.length > 2 ? `<button class="mx" data-mact="delconf" data-k="${cf.k}" title="Remove this conference (its teams go to the nearest one)" aria-label="Remove ${esc(cf.n)}">×</button>` : ""}</div>
       ${body}
@@ -1743,7 +1749,7 @@ function mConferences() {
       ${c.confs.length < 8 ? `<button class="btn ghost" data-mact="addconf">+ Add a conference</button>` : ""}
       ${c.struct !== "none" ? `<button class="btn ghost" data-mact="resplit">Re-draw ${c.struct === "pod" ? "pods" : "divisions"} by geography</button>` : ""}
       <span class="small muted">Start over: <button class="linkbtn" data-mset="preset" data-mval="2">2</button> · <button class="linkbtn" data-mset="preset" data-mval="3">3</button> · <button class="linkbtn" data-mset="preset" data-mval="4">4 conferences</button>${c.out.length || c.add.length ? ` · <button class="linkbtn" data-mact="field68">back to the 68</button>` : ""}</span></div>
-    <p class="muted small">${mMsg ? `<b>${esc(mMsg)}</b> ` : ""}${sel ? `<b>${esc(TEAM[sel].name)}</b> picked: drag it, or tap “${inF ? "Move" : "Add"} here” on a conference${c.struct !== "none" ? ` or ${S.unit}` : ""}${inF ? ", or drop it in the trash" : ""}. Tap it again to put it down.` : `Drag a team marble to another conference${c.struct !== "none" ? ` or ${S.unit}` : ""}, into the trash, or in from the list on the side; or tap one and then tap where it goes. Tap a conference's name to rename it. Every move rebuilds the schedule and re-simulates.`}</p>
+    <p class="muted small">${mMsg ? `<b>${esc(mMsg)}</b> ` : ""}${sel ? `<b>${esc(TEAM[sel].name)}</b> picked: drag it, or tap “${inF ? "Move" : "Add"} here” on a conference${c.struct !== "none" ? ` or ${S.unit}` : ""}${inF ? ", or drop it in the trash" : ""}. Tap it again to put it down.` : `Drag a team marble to another conference${c.struct !== "none" ? ` or ${S.unit}` : ""}, into the trash, or in from the list on the side; or tap one and then tap where it goes. Tap a conference${c.struct !== "none" ? ` or ${S.unit}` : ""} name to rename it. Every move rebuilds the schedule and re-simulates.`}</p>
     <div class="mlay"><div class="mboard" id="mBoard">${bins}</div>${mSide()}</div>
     ${S.warn.length ? `<div class="warn small" style="margin-top:12px">${S.warn.map(w => `<div>${esc(w)}</div>`).join("")}</div>` : ""}
     ${mMap()}`;
@@ -1823,7 +1829,7 @@ function mStandings() {
   const table = ids => `<div class="tw"><table><thead><tr><th class="n">#</th><th>Team</th><th class="n">Conf</th><th class="n">Overall</th><th class="n">Seed</th><th class="n">Elo</th></tr></thead><tbody>${ids.map(rowT).join("")}</tbody></table></div>`;
   $("#main").innerHTML = `${mControls()}<p class="muted small">Ties break on head-to-head, then overall record, then rating. Tap a team for its schedule.</p>` + c.confs.filter(x => S.mem[x.k].length).map(x => {
     const st = sim.stand[x.k], g = sim.ccgs.find(q => q.conf === x.k);
-    const parts = c.struct === "none" ? table(st) : MDIV[c.struct].map((dn, i) => `<h3 style="margin-top:10px">${dn}</h3>` + table(st.filter(t => S.dvOf(t) === i))).join("");
+    const parts = c.struct === "none" ? table(st) : MDIV[c.struct].map((dn, i) => `<h3 style="margin-top:10px">${esc(mDvName(x.k, i))}</h3>` + table(st.filter(t => S.dvOf(t) === i))).join("");
     return `<section class="card" style="margin-bottom:14px;border-top:4px solid ${mCol(x.k)}"><h2>${esc(x.n)}</h2>
       <p class="small muted" style="margin:0 0 6px">${g ? `Title game: ${esc(TEAM[g.w].name)} beat ${esc(TEAM[g.w === g.a ? g.b : g.a].name)} ${Math.max(g.sa, g.sb)}-${Math.min(g.sa, g.sb)} (${g.how}).` : `Champion: ${esc(TEAM[sim.champs[x.k]].name)}, first in the standings.`}</p>${parts}</section>`;
   }).join("");
@@ -1863,7 +1869,7 @@ function mSchedule() {
       <section class="card"><h2>${tn(id)}</h2>
         <p class="muted small" style="margin:4px 0 10px">${esc(t.stadium)} · ${esc(t.city)} · 2026: ${esc(t.conf)} · 2027 preseason Elo ${t.elo}</p>
         <table><tbody>
-          <tr><td>Conference</td><td>${esc(S.cname(c.of[id]))}${c.struct !== "none" ? `, ${MDIV[c.struct][S.dvOf(id)]} ${S.unit}` : ""}</td></tr>
+          <tr><td>Conference</td><td>${esc(S.cname(c.of[id]))}${c.struct !== "none" ? `, ${esc(mDvName(c.of[id], S.dvOf(id)))} ${S.unit}` : ""}</td></tr>
           ${mates.length ? `<tr><td>${S.unit === "pod" ? "Pod" : "Division"} mates</td><td class="small">${mates.map(x => esc(TEAM[x].name)).join(", ")}</td></tr>` : ""}
           <tr><td>Protected rivals</td><td class="rivlist">${prot.length ? prot.map(r => `<div>${tn(r.a === id ? r.b : r.a)}<span class="note">${esc(r.name || "")}${c.of[r.a] === c.of[r.b] ? "" : " (non-conference)"}</span></div>`).join("") : "None"}</td></tr>
           <tr><td>Record</td><td class="n">${sim.rec[id].w}-${sim.rec[id].l} (${sim.crec[id].w}-${sim.crec[id].l} conference)</td></tr>
@@ -1923,6 +1929,11 @@ document.addEventListener("click", e => {
 document.addEventListener("change", e => {
   const t = e.target; if (!mstate) return;
   if (t.id === "mTeamPick") { mstate.team = t.value; mSchedule(); return; }
+  if (t.dataset.mdvren) {
+    const c = mstate.cfg, k = t.dataset.mdvren, i = +t.dataset.i, v = t.value.trim().slice(0, 24);
+    const L = ((c.dn[k] = c.dn[k] || {})[c.struct] = (c.dn[k][c.struct] || MDIV[c.struct].slice()).slice());
+    L[i] = v || MDIV[c.struct][i]; c.dn[k][c.struct] = L; mApply(); return;
+  }
   if (t.dataset.mren) { const cf = mstate.cfg.confs.find(x => x.k === t.dataset.mren), v = t.value.trim().slice(0, 28); if (cf && v) cf.n = v; mApply(); return; }
   if (t.dataset.mriv) { const k = t.dataset.mriv; mstate.cfg.riv[k] = t.checked; if (!t.checked) mstate.cfg.custom = mstate.cfg.custom.filter(r => pairKey(r.a, r.b) !== k); mApply(); return; }
   if (t.dataset.mset && t.tagName === "SELECT") { mstate.cfg[t.dataset.mset] = +t.value; mApply(); }
