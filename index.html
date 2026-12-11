@@ -3183,7 +3183,7 @@ document.addEventListener("change", e => { if (e.target.id === "gTeamPick" && gs
 // purely on the standings. Ratings carry over, pulled each offseason toward the level's level (money) and the program's own (brand).
 const LVS = {
   prorel: { id: "prorel", key: "cfbiyki.prorel.v1", title: "Promotion & Relegation", levels: 2, size: 64, games: 12, rr: false, moves: { 2: "2", 4: "4", 8: "8" },
-    def: { move: 4, seasons: 10, pull: "mix", field: "rating" }, names: ["Top flight", "Second tier"] },
+    def: { move: 4, seasons: 10, pull: "mix", field: "rating", po: "8" }, pos: { table: "Best record", 4: "4 teams", 8: "8 teams" }, names: ["Top flight", "Second tier"] },
   pyramid: { id: "pyramid", key: "cfbiyki.pyramid.v1", title: "Six-Level Pyramid", levels: 6, size: 8, games: 14, rr: true, moves: { 1: "1", 2: "2" },
     def: { move: 2, seasons: 10, pull: "mix", field: "rating" }, names: ["Premier", "Championship", "League One", "League Two", "National", "Regional"] }
 };
@@ -3197,6 +3197,7 @@ function lNorm(c) {
   if (![5, 10, 20].includes(c.seasons)) c.seasons = 10;
   if (!LPULL[c.pull]) c.pull = "mix";
   if (c.field !== "fans") c.field = "rating";
+  if (!LV.pos || !LV.pos[c.po]) c.po = LV.pos ? LV.def.po : "table";
   return c;
 }
 const lPool = c => [...nAll()].sort((a, b) => c.field === "fans" ? nFanV(b) - nFanV(a) : TEAM[b].elo - TEAM[a].elo).slice(0, LV.levels * LV.size);
@@ -3270,7 +3271,15 @@ function lRun(c, seed) {
       if (i > 0) x.table.slice(0, mv).forEach(t => { up[t] = true; next[i - 1].push(t); });
       if (i < L - 1) x.table.slice(S - mv).forEach(t => { down[t] = true; next[i + 1].push(t); });
     });
-    seasons.push({ year: 2027 + s, lv, up, down, start, end: { ...elo }, champ: lv[0].table[0] });
+    let po = null;
+    if (c.po !== "table") {   // the top of the table plays off for the title: higher seed hosts, the final at a neutral site
+      const N = +c.po, seeds = lv[0].table.slice(0, N), sd = {}; seeds.forEach((t, i) => sd[t] = i + 1);
+      const nm = N === 4 ? ["Semifinals", "Championship"] : ["Quarterfinals", "Semifinals", "Championship"];
+      const rounds = nm.map((x, i) => ({ name: x, date: Date.UTC(2027 + s, 11, 4) + 7 * DAY * i, campus: i < nm.length - 1 }));
+      if (rounds.length >= 3) rounds[rounds.length - 2].labels = ["Higher seed hosts", "Higher seed hosts"];
+      po = { seeds, sd, rounds, ...gBracket(R, elo, seeds, rounds, (x, y) => sd[x] < sd[y], () => "Neutral site"), regionNames: ["", "", "", ""], champLabel: `${2027 + s} champion` };
+    }
+    seasons.push({ year: 2027 + s, lv, up, down, start, end: { ...elo }, po, champ: po ? po.champ : lv[0].table[0] });
     levels = next;
     // offseason: a third of the way back toward the new level's money, the program's own brand, or half of each
     levels.forEach((ids, li) => ids.forEach(t => { const tg = c.pull === "level" ? base[li] : c.pull === "program" ? TEAM[t].elo : (base[li] + TEAM[t].elo) / 2; elo[t] += (tg - elo[t]) * D.regress; }));
@@ -3309,21 +3318,24 @@ const lYears = () => `<div class="actions">${lstate.run.seasons.map((s, i) => `<
 const lChip = (i, txt) => `<span class="chip" style="background:${LCOL[i]};color:#fff">${esc(txt)}</span>`;
 function lOverview() {
   const c = lstate.cfg, run = lstate.run, L = LV.levels, last = run.seasons.length - 1;
-  const lv0 = run.lvOf[0], fin = run.final;
+  const lv0 = run.lvOf[0], finalLv = run.final;
   const titles = {}; run.seasons.forEach(s => titles[s.champ] = (titles[s.champ] || 0) + 1);
-  const moved = run.pool.map(t => ({ t, d: lv0[t] - fin[t] })).filter(x => x.d);
+  const moved = run.pool.map(t => ({ t, d: lv0[t] - finalLv[t] })).filter(x => x.d);
   const climbs = moved.filter(x => x.d > 0).sort((a, b) => b.d - a.d || TEAM[b.t].elo - TEAM[a.t].elo).slice(0, 8), falls = moved.filter(x => x.d < 0).sort((a, b) => a.d - b.d || mPrest(b.t) - mPrest(a.t)).slice(0, 8);
   const ever = {}; run.seasons.forEach((s, si) => s.lv[0].ids.forEach(t => ever[t] = (ever[t] || 0) + 1));
   const bigDown = [...run.pool].filter(t => run.seasons.some((s, si) => run.lvOf[si][t] > 0) && lv0[t] === 0).sort((a, b) => mPrest(b) - mPrest(a)).slice(0, 10);
-  const chRows = run.seasons.map(s => { const r = s.lv[0].rec[s.champ]; return `<tr><td class="n">${s.year}</td><td>${tn(s.champ)}</td><td class="n" style="white-space:nowrap">${r.w}-${r.l}</td><td class="small">${s.lv[0].table.slice(LV.size - c.move).map(t => esc(TEAM[t].name)).join(", ")}</td><td class="small">${L > 1 ? s.lv[1].table.slice(0, c.move).map(t => esc(TEAM[t].name)).join(", ") : ""}</td></tr>`; }).join("");
-  const sched = LV.rr ? `Each level is ${LV.size} teams playing everyone twice, home and away: ${LV.games} games, no byes, no conferences, no playoff. The table is the season.` : `Each tier's 64 teams split into eight regional conferences of eight every season (redrawn as teams come and go): 7 conference games, then 5 against the nearest teams from other conferences in the tier, ${LV.games} in all. There's no playoff: the tier's best record is the champion.`;
+  const fin = s => { const f = s.po.games[s.po.games.length - 1]; return `<div class="small muted">Seed ${s.po.sd[s.champ]}; beat ${esc(TEAM[f.w === f.a ? f.b : f.a].name)} ${Math.max(f.sa, f.sb)}-${Math.min(f.sa, f.sb)}</div>`; };
+  const chRows = run.seasons.map(s => { const r = s.lv[0].rec[s.champ]; return `<tr><td class="n">${s.year}</td><td>${tn(s.champ)}${s.po ? fin(s) : ""}</td><td class="n" style="white-space:nowrap">${r.w}-${r.l}</td><td class="small">${s.lv[0].table.slice(LV.size - c.move).map(t => esc(TEAM[t].name)).join(", ")}</td><td class="small">${L > 1 ? s.lv[1].table.slice(0, c.move).map(t => esc(TEAM[t].name)).join(", ") : ""}</td></tr>`; }).join("");
+  const sched = LV.rr ? `Each level is ${LV.size} teams playing everyone twice, home and away: ${LV.games} games, no byes, no conferences, no playoff. The table is the season.` : `Each tier's 64 teams split into eight regional conferences of eight every season (redrawn as teams come and go): 7 conference games, then 5 against the nearest teams from other conferences in the tier, ${LV.games} in all. ${c.po === "table" ? "There's no playoff: the tier's best record is the champion." : `The top ${c.po} in the top flight then play off for the title; the table alone decides promotion and relegation.`}`;
   $("#main").innerHTML = `
   <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes replay the whole history. <button class="linkbtn" data-lact="reset">Reset to defaults</button></span></div>
     <div class="opts">
       <div class="opt"><span class="lab">Up and down each year</span>${lSeg("move", LV.moves, c.move)}
         <div class="hint">The bottom ${c.move} of each level swap with the top ${c.move} of the level below, purely on the table: wins, then head-to-head, then point margin.</div></div>
       <div class="opt"><span class="lab">Seasons</span>${lSeg("seasons", { 5: "5", 10: "10", 20: "20" }, c.seasons)}
-        <div class="hint">${run.seasons[0].year} to ${run.seasons[last].year}.</div></div>
+        <div class="hint">${run.seasons[0].year} to ${run.seasons[last].year}.</div>
+        ${LV.pos ? `<span class="lab" style="margin-top:10px">${esc(LV.names[0])} title</span>${lSeg("po", LV.pos, c.po)}
+        <div class="hint">${c.po === "table" ? "The best record is the champion." : `The top ${c.po} in the table play off in December: the higher seed hosts, the final is at a neutral site. The table alone still decides who goes up and down.`}</div>` : ""}</div>
       <div class="opt"><span class="lab">Offseason pull</span>${lSeg("pull", LPULL, c.pull)}
         <div class="hint">Every offseason a team's rating moves a third of the way back toward ${c.pull === "level" ? "its level's (TV money, recruiting: a promoted team gets stronger, a relegated one weaker)" : c.pull === "program" ? "its own 2027 level (brand and fan base: blue bloods bounce back wherever they play)" : "a mix of its level's (money) and its own (brand), half each"}.</div></div>
       <div class="opt"><span class="lab">Who starts where</span>${lSeg("field", { rating: "By rating", fans: "Fans and prestige" }, c.field)}
@@ -3335,8 +3347,8 @@ function lOverview() {
       <p class="small muted">Most titles: ${Object.entries(titles).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([t, k]) => `${esc(TEAM[t].name)} ${k}`).join(", ")}.</p></section>
     <section class="card"><h2>How it works</h2><p class="small">${run.pool.length} programs in ${L} levels of ${LV.size}. ${sched}</p>
       <p class="small">Ratings carry over: a season's results move them as usual, then each offseason pulls them toward ${c.pull === "level" ? "the level's average" : c.pull === "program" ? "the program's own 2027 rating" : "half the level's average, half the program's own"}.</p>
-      <h3>Biggest climbs, ${run.seasons[0].year} to ${run.seasons[last].year + 1}</h3><p class="small">${climbs.length ? climbs.map(x => `${tn(x.t)} ${esc(LV.names[lv0[x.t]])} → ${esc(LV.names[fin[x.t]])}`).join("<br>") : "Nobody moved up for good."}</p>
-      <h3>Biggest falls</h3><p class="small">${falls.length ? falls.map(x => `${tn(x.t)} ${esc(LV.names[lv0[x.t]])} → ${esc(LV.names[fin[x.t]])}`).join("<br>") : "Nobody went down for good."}</p>
+      <h3>Biggest climbs, ${run.seasons[0].year} to ${run.seasons[last].year + 1}</h3><p class="small">${climbs.length ? climbs.map(x => `${tn(x.t)} ${esc(LV.names[lv0[x.t]])} → ${esc(LV.names[finalLv[x.t]])}`).join("<br>") : "Nobody moved up for good."}</p>
+      <h3>Biggest falls</h3><p class="small">${falls.length ? falls.map(x => `${tn(x.t)} ${esc(LV.names[lv0[x.t]])} → ${esc(LV.names[finalLv[x.t]])}`).join("<br>") : "Nobody went down for good."}</p>
       ${bigDown.length ? `<p class="small muted">Started in the ${esc(LV.names[0])} and went down at least once: ${bigDown.map(t => esc(TEAM[t].name)).join(", ")}.</p>` : ""}</section>
   </div>`;
 }
@@ -3344,13 +3356,13 @@ function lTables() {
   const run = lstate.run, s = run.seasons[lstate.year], mv = lstate.cfg.move, L = LV.levels;
   const table = x => {
     const rows = x.table.map((t, k) => {
-      const r = x.rec[t], zone = k === 0 && x.li === 0 ? lChip(0, "Champion") : s.up[t] ? '<span class="chip">Up</span>' : s.down[t] ? '<span class="chip soon">Down</span>' : "";
+      const r = x.rec[t], zone = x.li === 0 && t === s.champ ? lChip(0, "Champion") : x.li === 0 && s.po && s.po.sd[t] ? '<span class="chip">Playoff</span>' : s.up[t] ? '<span class="chip">Up</span>' : s.down[t] ? '<span class="chip soon">Down</span>' : "";
       const cut = (x.li > 0 && k === mv) || (x.li < L - 1 && k === LV.size - mv);
       return `<tr class="click" data-lteam="${t}"${cut ? ' style="border-top:2px solid #333"' : ""}><td class="n">${k + 1}</td><td><span class="ncn">${tn(t)}${zone}</span></td><td class="n">${r.w}-${r.l}</td><td class="n">${r.pf - r.pa > 0 ? "+" : ""}${r.pf - r.pa}</td><td class="n">${Math.round(s.end[t])}</td></tr>`;
     }).join("");
     return `<section class="card" style="border-top:4px solid ${LCOL[x.li]}"><h2>${esc(LV.names[x.li])}</h2><div class="tw"><table><thead><tr><th class="n">#</th><th>Team</th><th class="n">W-L</th><th class="n">Margin</th><th class="n">Rating</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
   };
-  $("#main").innerHTML = `${lControls()}${lYears()}<p class="muted small">${s.year}: lines mark the promotion and relegation places (${mv} each way). Ties break on head-to-head, then point margin. Rating is after the season. Tap a team for its schedule.</p><div class="ncs">${s.lv.map(table).join("")}</div>`;
+  $("#main").innerHTML = `${lControls()}${lYears()}${s.po ? `<h2>${s.year} ${esc(LV.names[0])} playoff</h2>${classicBracket(s.po, s.po.rounds)}` : ""}<p class="muted small">${s.year}: lines mark the promotion and relegation places (${mv} each way). Ties break on head-to-head, then point margin. Rating is after the season. Tap a team for its schedule.</p><div class="ncs">${s.lv.map(table).join("")}</div>`;
 }
 function lHistory() {
   const run = lstate.run, ids = [...run.pool].sort((a, b) => run.lvOf.reduce((s, m) => s + m[a], 0) - run.lvOf.reduce((s, m) => s + m[b], 0) || TEAM[b].elo - TEAM[a].elo);
@@ -3364,6 +3376,7 @@ function lSchedView() {
   if (li == null) { lstate.team = run.pool[0]; return lSchedView(); }
   const x = s.lv[li], rows = [], rec = { w: 0, l: 0 };
   x.log.filter(g => g.h === id || g.v === id).sort((a, b) => a.wk - b.wk).forEach(g => { const me = g.h === id, my = me ? g.hs : g.vs, th = me ? g.vs : g.hs; rec[my > th ? "w" : "l"]++; rows.push(schedRow(g.wk + 1, "", me ? "vs" : "@", me ? g.v : g.h, "", g.kind === "conf" ? "Conference" : g.kind === "cross" ? "Cross-conference" : esc(LV.names[li]), my, th, `${rec.w}-${rec.l}`)); });
+  if (s.po) s.po.games.filter(q => q.a === id || q.b === id).forEach(q => { const me = q.a === id; rows.push(schedRow("—", fmtDate(q.date), q.host && q.host !== id ? "@" : "vs", me ? q.b : q.a, q.host ? "" : q.site, `Playoff: ${q.round}`, me ? q.sa : q.sb, me ? q.sb : q.sa, "")); });
   const path = run.seasons.map((ss, si) => `${ss.year}: ${esc(LV.names[run.lvOf[si][id]])}${ss.champ === id ? " (champion)" : ss.up[id] ? " (promoted)" : ss.down[id] ? " (relegated)" : ""}`).join("<br>");
   const conf = x.confs ? x.confs.find(L => L.includes(id)) : null;
   $("#main").innerHTML = `${lControls()}${lYears()}
