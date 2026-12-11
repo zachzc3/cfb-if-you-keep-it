@@ -265,6 +265,7 @@ input[type=range] { width: 100%; accent-color: var(--turf); }
   Scenarios are hypothetical. <span id="built"></span>
 </footer>
 <script src="data/independent.js?v=dd9d9facca"></script>
+<script src="data/prestige.js?v=1"></script>
 <script>
 "use strict";
 const D = window.IND;
@@ -1299,9 +1300,41 @@ function megaPreset(n) {
   rest.forEach(t => { if (!of[t]) { const k = confs.map(c => c.k).sort((a, b) => cnt[a] - cnt[b])[0]; of[t] = k; cnt[k]++; } });
   return { confs, of, ag: n >= 2 ? [{ a: "c1", b: "c2", n: 1, pair: "rank" }] : [] };
 }
+// program prestige from AP poll history and national titles (data/prestige.js); rating if it's missing
+const mPrest = t => window.PRESTIGE && PRESTIGE[t] != null ? PRESTIGE[t] : (TEAM[t].elo - 1300) / 5;
+// Prestige balance: rank the conference by rating and deal it out in tiers (the top k, the next k, ...), one per group,
+// each tier placed to stay as close to its group as it can while keeping the groups' rating totals even.
+function mBalance(P, elo, k, d) {
+  const n = P.length, ord = [...Array(n).keys()].sort((a, b) => elo[b] - elo[a]), as = Array(n).fill(-1);
+  const mem = Array.from({ length: k }, () => []), E = Array(k).fill(0);
+  const cenOf = j => mem[j].length ? [mem[j].reduce((a, i) => a + P[i][0], 0) / mem[j].length, mem[j].reduce((a, i) => a + P[i][1], 0) / mem[j].length] : null;
+  const perms = []; (function pr(a, l) { if (l === a.length) { perms.push(a.slice()); return; } for (let i = l; i < a.length; i++) { [a[l], a[i]] = [a[i], a[l]]; pr(a, l + 1); [a[l], a[i]] = [a[i], a[l]]; } })([...Array(k).keys()], 0);
+  for (let t0 = 0; t0 < n; t0 += k) {
+    const T = ord.slice(t0, t0 + k), cen = mem.map((_, j) => cenOf(j));
+    let bp = null, bc = Infinity;
+    perms.forEach(pm => {   // team T[x] goes to group pm[x]; a short last tier uses the first entries
+      const E2 = E.slice(); T.forEach((i, x) => E2[pm[x]] += elo[i]);
+      const avg = E2.reduce((a, v) => a + v, 0) / k, spread = E2.reduce((a, v) => a + Math.abs(v - avg), 0);
+      const dist = T.reduce((a, i, x) => a + (cen[pm[x]] ? d(P[i], cen[pm[x]]) : 0), 0);
+      const c = dist + 15 * spread;
+      if (c < bc) { bc = c; bp = pm; }
+    });
+    T.forEach((i, x) => { as[i] = bp[x]; mem[bp[x]].push(i); E[bp[x]] += elo[i]; });
+  }
+  // polish: swap two schools of nearly the same rating between groups when both end up closer to their group
+  for (let g = 0, imp = true; imp && g < 30; g++) {
+    imp = false;
+    const cen = mem.map((_, j) => cenOf(j));
+    for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) if (as[a] !== as[b] && Math.abs(elo[a] - elo[b]) <= 4) {
+      const dl = d(P[a], cen[as[b]]) + d(P[b], cen[as[a]]) - d(P[a], cen[as[a]]) - d(P[b], cen[as[b]]);
+      if (dl < -1e-6) { const x = as[a]; as[a] = as[b]; as[b] = x; mem.forEach((m, j) => mem[j] = [...Array(n).keys()].filter(i => as[i] === j)); imp = true; }
+    }
+  }
+  return { as, cen: mem.map((_, j) => cenOf(j) || P[0]), cost: 0 };
+}
 // Geographic split: equal-sized groups that keep each group's schools as close together as possible
 // (balanced k-means on real distances, tried from many starting points), then named by compass direction.
-function mSplit(ids, s) {
+function mSplit(ids, s, mode = "geo") {
   const out = {};
   if (s === "none" || !ids.length) return out;
   const k = s === "div" ? 2 : 4, n = ids.length, P = ids.map(t => [TEAM[t].lat, TEAM[t].lon]);
@@ -1334,6 +1367,7 @@ function mSplit(ids, s) {
     const r = solve(cen);
     if (!best || r.cost < best.cost - 1e-6) best = r;
   }
+  if (mode === "bal" && n > k) best = mBalance(P, ids.map(mPrest), k, d);
   // name the groups: divisions east/west; pods by the compass direction from the conference's center
   const C = [P.reduce((a, p) => a + p[0], 0) / n, P.reduce((a, p) => a + p[1], 0) / n], cl = Math.cos(C[0] * Math.PI / 180);
   const vec = c => { const x = (c[1] - C[1]) * cl, y = c[0] - C[0], m = Math.hypot(x, y) || 1; return [x / m, y / m]; };
@@ -1354,7 +1388,7 @@ function mEnsureDivs(c) {
     const dv = c.dv[s], nd = MDIV[s].length, ok = t => Number.isInteger(dv[t]) && dv[t] >= 0 && dv[t] < nd;
     c.confs.forEach(cf => {
       const ids = MF.filter(t => c.of[t] === cf.k);
-      if (!ids.some(ok)) { Object.assign(dv, mSplit(ids, s)); return; }
+      if (!ids.some(ok)) { Object.assign(dv, mSplit(ids, s, c.split)); return; }
       ids.filter(t => !ok(t)).forEach(t => {
         let best = 0, bc = Infinity;
         for (let i = 0; i < nd; i++) { const m = ids.filter(x => ok(x) && dv[x] === i), cost = m.length * 400 + (m.length ? mDist(t, mCen(m)) : 0); if (cost < bc) { bc = cost; best = i; } }
@@ -1389,6 +1423,7 @@ function mNorm(c) {
   if (!MSEMI[c.semi]) c.semi = "seed";
   if (c.ncp !== "off") c.ncp = "on";
   if (c.pb !== "conf") c.pb = "open";
+  if (c.split !== "bal") c.split = "geo";
   mEnsureDivs(c);
   return c;
 }
@@ -1882,7 +1917,7 @@ function mConferences() {
     let far = 0; for (let i = 0; i < M.length; i++) for (let j = i + 1; j < M.length; j++) far = Math.max(far, tmiles(M[i], M[j]));
     const sortT = ids => [...ids].sort((a, b) => D.rank26[a] - D.rank26[b]);
     const cs = mStr(cf.k), body = cs === "none" ? `<div class="mdiv" data-i="0"><div class="mm">${sortT(M).map(mMarble).join("")}</div>${here(cf.k, null)}</div>`
-      : MDIV[cs].map((dn, i) => { const d = M.filter(t => S.dvOf(t) === i); return `<div class="mdiv" data-i="${i}"><span><i class="mdc" style="background:${mDivCol(cf.k, i)}"></i><input class="mdvn" data-mdvren="${cf.k}" data-i="${i}" value="${esc(mDvName(cf.k, i))}" style="--n:${mDvName(cf.k, i).length}" maxlength="24" aria-label="${mUnit(cs)} name"> <small>${d.length}</small></span><div class="mm">${sortT(d).map(mMarble).join("")}</div>${here(cf.k, i)}</div>`; }).join("");
+      : MDIV[cs].map((dn, i) => { const d = M.filter(t => S.dvOf(t) === i); return `<div class="mdiv" data-i="${i}"><span><i class="mdc" style="background:${mDivCol(cf.k, i)}"></i><input class="mdvn" data-mdvren="${cf.k}" data-i="${i}" value="${esc(mDvName(cf.k, i))}" style="--n:${mDvName(cf.k, i).length}" maxlength="24" aria-label="${mUnit(cs)} name"> <small title="${c.split === "bal" ? "Teams · total prestige" : "Teams · average Elo"}">${d.length} · ${!d.length ? "–" : c.split === "bal" ? Math.round(d.reduce((x, t) => x + mPrest(t), 0)) + " prestige" : Math.round(d.reduce((x, t) => x + TEAM[t].elo, 0) / d.length)}</small></span><div class="mm">${sortT(d).map(mMarble).join("")}</div>${here(cf.k, i)}</div>`; }).join("");
     return `<section class="mconf" data-k="${cf.k}" style="--cc:${MCOL[ci % MCOL.length]}">
       <div class="mh"><input data-mren="${cf.k}" value="${esc(cf.n)}" maxlength="28" aria-label="Conference name"><select class="mcs" data-mcs="${cf.k}" aria-label="${esc(cf.n)} structure">${Object.entries(MSTRUCT).map(([v, l]) => `<option value="${v}" ${v === cs ? "selected" : ""}>${l}</option>`).join("")}</select><small>${M.length} teams</small>${c.confs.length > 2 ? `<button class="mx" data-mact="delconf" data-k="${cf.k}" title="Remove this conference (its teams go to the nearest one)" aria-label="Remove ${esc(cf.n)}">×</button>` : ""}</div>
       ${body}
@@ -1891,7 +1926,7 @@ function mConferences() {
   $("#main").innerHTML = `
     <div class="actions">${mSeg("struct", MSTRUCT, c.struct)}
       ${c.confs.length < 8 ? `<button class="btn ghost" data-mact="addconf">+ Add a conference</button>` : ""}
-      ${c.confs.some(x => mStr(x.k) !== "none") ? `<button class="btn ghost" data-mact="resplit">Re-draw divisions and pods by geography</button>` : ""}
+      ${c.confs.some(x => mStr(x.k) !== "none") ? `<span class="small muted">Draw divisions and pods by</span>${mSeg("split", { geo: "Geography", bal: "Balanced prestige" }, c.split)}<button class="btn ghost" data-mact="resplit">Re-draw</button>` : ""}
       <span class="small muted">Start over: ${MSC.id === "super" ? `<button class="linkbtn" data-mact="restart">the 2027 lineup</button>` : `<button class="linkbtn" data-mset="preset" data-mval="2">2</button> · <button class="linkbtn" data-mset="preset" data-mval="3">3</button> · <button class="linkbtn" data-mset="preset" data-mval="4">4 conferences</button>${c.out.length || c.add.length ? ` · <button class="linkbtn" data-mact="field68">back to the 68</button>` : ""}`}</span></div>
     <p class="muted small">${mMsg ? `<b>${esc(mMsg)}</b> ` : ""}${sel ? `<b>${esc(TEAM[sel].name)}</b> picked: drag it, or tap “${inF ? "Move" : "Add"} here” on a conference, division or pod${inF ? ", or drop it in the trash" : ""}. Tap it again to put it down.` : `Drag a team marble to another conference${c.struct !== "none" ? ` or ${S.unit}` : ""}, into the trash, or in from the list on the side; or tap one and then tap where it goes. Tap a conference${c.struct !== "none" ? ` or ${S.unit}` : ""} name to rename it. Every move rebuilds the schedule and re-simulates.`}</p>
     <div class="mlay"><div class="mboard" id="mBoard">${bins}</div>${mSide()}</div>
@@ -2064,6 +2099,7 @@ document.addEventListener("click", e => {
   if (t.dataset.mset) {
     const k = t.dataset.mset, v = t.dataset.mval;
     if (k === "struct") c.cs = {};
+    if (k === "split") { c.split = v; c.confs.forEach(cf => { const st = mStr(cf.k); if (st !== "none") Object.assign(c.dv[st], mSplit(MF.filter(x => c.of[x] === cf.k), st, v)); }); mSel = null; mApply(); return; }
     if (k === "preset") { const p = megaPreset(+v); c.confs = p.confs; c.of = p.of; c.ag = p.ag; c.dv = { div: {}, pod: {} }; c.cs = {}; mSel = null; }
     else if (["cg", "games"].includes(k)) { c[k] = +v; if (k === "games" && c.cg > c.games) c.cg = c.games; }
     else c[k] = v;
@@ -2078,7 +2114,7 @@ document.addEventListener("click", e => {
   if (act === "field68") { c.out = []; c.add = []; mSel = null; mApply(); }
   if (act === "restart") { const f = MSC.fresh(); Object.assign(c, { confs: f.confs, of: f.of, add: f.add || [], out: f.out || [], ag: f.ag || [], cs: f.cs || {}, dv: { div: {}, pod: {} }, dn: {} }); mSel = null; mApply(); }
   if (act === "delconf") mDelConf(t.dataset.k);
-  if (act === "resplit") { c.confs.forEach(cf => { const s = mStr(cf.k); if (s !== "none") Object.assign(c.dv[s], mSplit(MF.filter(x => c.of[x] === cf.k), s)); }); mApply(); }
+  if (act === "resplit") { c.confs.forEach(cf => { const s = mStr(cf.k); if (s !== "none") Object.assign(c.dv[s], mSplit(MF.filter(x => c.of[x] === cf.k), s, c.split)); }); mApply(); }
   if (act === "defriv") { c.riv = {}; c.custom = []; mApply(); }
   if (act === "addriv") {
     const a = $("#mRivA").value, b = $("#mRivB").value, nm = $("#mRivN").value.trim(); if (a === b) return;
