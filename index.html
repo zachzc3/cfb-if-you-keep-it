@@ -92,6 +92,12 @@ tr.click:hover td { background: var(--turf-soft); }
 .seed { font-family: var(--data); font-weight: 700; color: var(--muted); min-width: 1.6em; display: inline-block; text-align: right; }
 .W { color: var(--win); font-weight: 700; }
 .L { color: var(--loss); font-weight: 700; }
+.nw { white-space: nowrap; }
+td.opp .line { display: flex; align-items: center; }
+td.opp .ha { flex: none; width: 1.7em; color: var(--muted); font-size: 13px; }
+.rivlist div + div { margin-top: 6px; }
+.rivlist .note { display: block; margin-left: 30px; font-size: 12px; color: var(--muted); line-height: 1.3; }
+td.opp .note { display: block; margin-left: 1.7em; font-size: 12px; color: var(--muted); line-height: 1.3; }
 .bar { height: 8px; background: var(--turf-soft); border-radius: 4px; overflow: hidden; min-width: 60px; }
 .bar i { display: block; height: 100%; background: var(--turf); }
 
@@ -416,19 +422,29 @@ function odds() {
   $("#main").innerHTML = head + `<div class="tw"><table><thead><tr><th>Team</th><th class="n">Pre Elo</th><th class="n">Avg wins</th><th class="n">Playoff</th><th class="n">Bye</th><th class="n">Quarters</th><th class="n">Semis</th><th class="n">Final</th><th class="n">Title</th><th></th></tr></thead><tbody>${rows.map(r => `<tr class="click" data-team="${r.id}"><td>${tn(r.id)}</td><td class="n">${TEAM[r.id].elo}</td><td class="n">${(r.w / O.n).toFixed(1)}</td>${cell(r.po)}${cell(r.bye)}${cell(r.qf)}${cell(r.sf)}${cell(r.f)}${cell(r.ch)}<td><div class="bar"><i style="width:${Math.min(100, 100 * r.ch / O.n * 4)}%"></i></div></td></tr>`).join("")}</tbody></table></div>`;
 }
 
+const ROUND_NAME = { r1: "First round", r2: "Second round", qf: "Quarterfinal", sf: "Semifinal", f: "Championship" };
+// One schedule row: "vs" (home or neutral) or "@" (away) before the opponent, with where it's played on a small line underneath.
+function schedRow(wk, date, ha, opp, note, type, my, th, record) {
+  const team = opp === "G6" ? `<span class="team"><span>Group of Six opponent</span></span>` : tn(opp);
+  return `<tr><td class="n">${wk}</td><td class="nw">${date}</td>
+    <td class="opp"><span class="line"><span class="ha">${ha}</span>${team}</span>${note ? `<span class="note">${esc(note)}</span>` : ""}</td>
+    <td>${esc(type)}</td><td class="nw ${my > th ? "W" : "L"}">${my > th ? "W" : "L"} ${my}-${th}</td><td class="n">${record}</td></tr>`;
+}
 function teamSchedule(id) {
   const S = state.sim, rows = [];
   for (let w = 0; w <= 13; w++) {
     const g = S.log.find(x => x.wk === w && (x.a === id || x.b === id));
-    if (!g) { rows.push(`<tr><td class="n">${w}</td><td>${WEEKDATE(w)}</td><td class="muted">Bye</td><td></td><td></td><td></td></tr>`); continue; }
+    if (!g) { rows.push(`<tr><td class="n">${w}</td><td class="nw">${WEEKDATE(w)}</td><td class="muted">Bye</td><td></td><td></td><td></td></tr>`); continue; }
     const me = g.a === id, opp = me ? g.b : g.a, my = me ? g.sa : g.sb, th = me ? g.sb : g.sa;
-    const where = g.site && SITE[g.site] ? `n · ${SITE[g.site].name}` : (me ? "vs" : "@");
-    const oppCell = opp === "G6" ? "Group of Six opponent" : tn(opp);
-    rows.push(`<tr><td class="n">${w}</td><td>${WEEKDATE(w)}</td><td>${esc(where)} ${oppCell}</td><td>${esc(g.type)}</td><td class="${my > th ? "W" : "L"}">${my > th ? "W" : "L"} ${my}-${th}</td><td class="n">${me ? g.recA : g.recB}</td></tr>`);
+    const neutral = g.site && SITE[g.site];
+    const note = neutral ? `Neutral site · ${SITE[g.site].stadium}, ${SITE[g.site].city}` : "";
+    const type = neutral && g.type !== SITE[g.site].name ? `${g.type}: ${SITE[g.site].name}` : g.type;
+    rows.push(schedRow(w, WEEKDATE(w), neutral || me ? "vs" : "@", opp, note, type, my, th, me ? g.recA : g.recB));
   }
   S.games.filter(g => g.a === id || g.b === id).forEach(g => {
     const me = g.a === id, opp = me ? g.b : g.a, my = me ? g.sa : g.sb, th = me ? g.sb : g.sa;
-    rows.push(`<tr><td class="n">—</td><td>${PLAYOFF_DATES[g.round]}</td><td>${g.host === id ? "vs" : g.host ? "@" : "n"} ${tn(opp)} <span class="muted small">${esc(g.site)}</span></td><td>Playoff</td><td class="${my > th ? "W" : "L"}">${my > th ? "W" : "L"} ${my}-${th}</td><td></td></tr>`);
+    const note = g.host ? (g.host === id ? "Home" : "Away") : `Neutral site · ${g.site}`;
+    rows.push(schedRow("—", PLAYOFF_DATES[g.round].replace(/^Sat /, ""), g.host && g.host !== id ? "@" : "vs", opp, note, `Playoff: ${ROUND_NAME[g.round]}`, my, th, ""));
   });
   return rows.join("");
 }
@@ -446,7 +462,7 @@ function schedule() {
           <tr><td>Simulated record</td><td class="n">${S.rec[id].w}-${S.rec[id].l}</td></tr>
           <tr><td>Final ranking</td><td class="n">${S.order.indexOf(id) + 1}</td></tr>
           <tr><td>Playoff</td><td class="n">${seedNo ? "Seed " + seedNo + (seedNo <= 8 ? " (bye)" : "") : "Missed"}</td></tr>
-          <tr><td>Protected rivals</td><td>${prot.length ? prot.map(r => `${tn(r.a === id ? r.b : r.a)} <span class="muted small">${esc(r.name)}</span>`).join("<br>") : "None"}</td></tr>
+          <tr><td>Protected rivals</td><td class="rivlist">${prot.length ? prot.map(r => `<div>${tn(r.a === id ? r.b : r.a)}<span class="note">${esc(r.name)}</span></div>`).join("") : "None"}</td></tr>
           <tr><td>Swiss Week home slots</td><td class="n">${D.swissHome[id].map(w => "Week " + w).join(", ")}</td></tr>
         </tbody></table>
       </section>
