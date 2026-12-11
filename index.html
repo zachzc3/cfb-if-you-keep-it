@@ -107,6 +107,7 @@ td.opp .note { display: block; margin-left: 1.7em; font-size: 12px; color: var(-
 .g .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .g .row.win { font-weight: 700; }
 .g .meta { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 6px; }
+.team .tag { font-family: var(--data); color: var(--muted); font-size: 13px; font-weight: 500; margin-left: -2px; white-space: nowrap; }
 .g .rec { font-family: var(--data); color: var(--muted); font-size: 13px; font-weight: 500; margin-left: -2px; white-space: nowrap; }
 
 /* bracket */
@@ -864,6 +865,7 @@ function simControls() {
   </div>`;
 }
 // the record sits inside the team's line, centered with the logo and name
+const withTag = (html, tag) => html.replace(/<\/span>$/, `<span class="tag">${tag}</span></span>`);   // a rank or tag on the team's line
 const withRec = (html, rec) => rec ? html.replace(/<\/span>$/, `<span class="rec">${rec}</span></span>`) : html;
 function season() {
   const S = state.sim, hasSpring = state.sch.spring.length > 0;
@@ -1006,7 +1008,7 @@ function bowls() {
     const pick = c.bowlPick === "tieins" ? `${info.tie[0]} vs ${info.tie[1]}` : `Tier ${5 - info.tier} pick`;
     return `<tr><td class="stars">${STARS(info.tier)}</td><td><b>${esc(SITE[bw].name)}</b><div class="small muted">${esc(SITE[bw].stadium)}, ${esc(SITE[bw].city)}</div></td>
       <td class="nw">${o ? (o.wkKey === "spring" ? "Sat Apr 17" : fmtDate(o.date, true)) : ""}</td><td class="small">${esc(pick)}${o ? `<div class="muted">${esc(o.rule)}</div>` : ""}</td>
-      <td>${o ? `${tn(o.a)} <span class="small muted">${tag(o.a)}</span><br>${tn(o.b)} <span class="small muted">${tag(o.b)}</span>` : '<span class="muted">Not filled</span>'}</td>
+      <td>${o ? `${withTag(tn(o.a), `${tag(o.a)}`)}<br>${withTag(tn(o.b), `${tag(o.b)}`)}` : '<span class="muted">Not filled</span>'}</td>
       <td class="nw">${o ? result(o.a, o.b, o.wkKey) : ""}</td><td>${o ? notes(o) : ""}</td></tr>`;
   }).join("");
   $("#main").innerHTML = `${simControls()}
@@ -1014,7 +1016,7 @@ function bowls() {
       c.bowlPick === "prestige" ? `Every bowl has a prestige tier. Teams are paired by last season's ranking (best available vs next best), the pairs fill the top tier first, and travel decides which bowl within a tier.` :
       `Every bowl has two conference tie-ins. Going down the bowls in prestige order, each tie-in takes its 2026 conference's best available team, so the Citrus Bowl gets the top SEC and Big Ten teams left after the kickoff games.`}
       No bowl or kickoff game pairs protected rivals or teams that met in 2026, and none repeats a game later in the season. The only rematch allowed is the Presidents Cup.${c.bowls === "spring" ? " Spring bowls are April exhibitions that don't count." : ""}</p>
-    ${specials.length ? `<h3>Kickoff and special games</h3><div class="tw"><table><thead><tr><th>Game</th><th>Date</th><th>How picked</th><th>Matchup</th><th>Result</th><th>Notes</th></tr></thead><tbody>${specials.map(o => `<tr><td><b>${esc(SITE[o.site].name)}</b><div class="small muted">${esc(SITE[o.site].stadium)}, ${esc(SITE[o.site].city)}</div></td><td class="nw">${fmtDate(o.date, true)}</td><td class="small">${esc(o.rule || "")}</td><td>${tn(o.a)} <span class="small muted">No. ${RANK[o.a]}</span><br>${tn(o.b)} <span class="small muted">No. ${RANK[o.b]}</span></td><td class="nw">${result(o.a, o.b, o.wk)}</td><td>${notes(o)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    ${specials.length ? `<h3>Kickoff and special games</h3><div class="tw"><table><thead><tr><th>Game</th><th>Date</th><th>How picked</th><th>Matchup</th><th>Result</th><th>Notes</th></tr></thead><tbody>${specials.map(o => `<tr><td><b>${esc(SITE[o.site].name)}</b><div class="small muted">${esc(SITE[o.site].stadium)}, ${esc(SITE[o.site].city)}</div></td><td class="nw">${fmtDate(o.date, true)}</td><td class="small">${esc(o.rule || "")}</td><td>${withTag(tn(o.a), `No. ${RANK[o.a]}`)}<br>${withTag(tn(o.b), `No. ${RANK[o.b]}`)}</td><td class="nw">${result(o.a, o.b, o.wk)}</td><td>${notes(o)}</td></tr>`).join("")}</tbody></table></div>` : ""}
     ${c.bowls !== "off" ? `<h3>Bowls${c.bowls === "spring" ? " (spring exhibition)" : ""}</h3><div class="tw"><table><thead><tr><th>Prestige</th><th>Bowl</th><th>Date</th><th>How picked</th><th>Matchup</th><th>Result</th><th>Notes</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
     <p class="muted small">Retired: ${esc(D.bowlsRetired.join("; "))}. Last season's rankings are end-of-2026 Elo until the 2026 playoff ends.</p>`;
 }
