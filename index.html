@@ -856,6 +856,7 @@ const SCENARIOS = [
   { id: "big5", live: true, title: "Big Five", tag: "European style", d: "Five regional leagues, like five countries, each with a Premier and a Division One of eight (add a Division Two for 120 programs) and promotion and relegation inside the league. Three points for a win, one for a tie. Every league has its own FA Cup-style cup where the big clubs come in late, and the best clubs meet in three continental knockouts: the National League, the American League and the Washington League. Ten seasons in a row." },
   { id: "worldcup", live: true, title: "CFB World Cup", tag: "Every four years", d: "The conferences are federations. Each draws its teams into qualifying groups and plays them out home and away over two years in international windows, with friendlies in between; the stronger the federation, the more places it gets. Every four years 48 teams meet: 12 groups of four, then a 32-team knockout." },
   { id: "swiss", live: true, title: "Swiss-System Season", tag: "No fixed schedule", d: "No conferences and no schedule set in advance: every Saturday teams play someone with the same record they haven't met, like the Champions League's league phase. After 12 rounds one table seeds a 24-team playoff." },
+  { id: "pro", live: true, title: "Pro Contracts", tag: "Payrolls and free agency", d: "Programs run like pro franchises: 53-man rosters of players on contracts with years, salary and guaranteed money. Every offseason brings re-signings, cuts, a rookie draft and free agency. Hard cap, soft cap with a luxury tax, or no cap at all." },
   { id: "pcsa2032", title: "2032 Under the PCSA", tag: "Projection", d: "If the Protect College Sports Act becomes law: 19-team caps, the $700 million rule and what the map looks like in 2032." },
 ];
 function viewHome() {
@@ -4409,6 +4410,331 @@ document.addEventListener("click", e => {
   if (act === "reset") { zstate.cfg = zNorm({}); zApply(false); }
 });
 document.addEventListener("change", e => { if (e.target.id === "zTeamPick" && zstate) { zstate.team = e.target.value; zSchedView(); } });
+// ====================== Pro Contracts: programs run like pro franchises ======================
+// Every team carries a 53-man roster of players on real contracts (years, salary, guaranteed money). Each offseason players age
+// and develop, contracts run out, teams re-sign who they can afford, rookies come in through a draft (or the open market) and
+// free agents pick between money, winning and home. Team strength comes from the roster; the cap rules decide who can buy one.
+const QKEY = "cfbiyki.pro.v1";
+const QDEF = { cap: "hard", field: "power", entry: "draft", seasons: 10 };
+const QCAP = 50, QMIN = 0.1, QMAXP = 0.15, QTAX = 1.5, QROS = 53;   // $ millions; the best-paid player can take 15% of the cap
+// position, starters, carried, weight in team strength, pay multiplier
+const QPOS = [["QB", 1, 3, 2.6, 2.2], ["RB", 1, 4, 0.6, 0.6], ["WR", 3, 6, 0.9, 1.1], ["TE", 1, 3, 0.6, 0.75], ["OL", 5, 10, 0.8, 1], ["DL", 4, 9, 0.9, 1.1], ["LB", 3, 6, 0.7, 0.8], ["CB", 3, 6, 0.85, 1], ["S", 2, 4, 0.7, 0.8], ["K", 1, 1, 0.3, 0.35], ["P", 1, 1, 0.2, 0.3]];
+const QP = Object.fromEntries(QPOS.map(p => [p[0], { st: p[1], car: p[2], w: p[3], pay: p[4] }]));
+const QFN = ["James", "Marcus", "Tyler", "Jalen", "Caleb", "Drew", "Brandon", "Isaiah", "Cole", "Devin", "Trey", "Malik", "Jackson", "Bryce", "Jordan", "Carson", "Darius", "Ethan", "Xavier", "Quinn", "Cam", "Mason", "Elijah", "Deshawn", "Tanner", "Noah", "Andre", "Luke", "Kendall", "Jaylen", "Bo", "Micah", "Dante", "Hunter", "Jamal", "Blake", "Terrell", "Logan", "Zion", "Grant", "Rashad", "Owen", "Chase", "Keon", "Wyatt", "Damon", "Ty", "Reggie", "Garrett", "Omar", "Sam", "Tavion", "Brady", "Kobe", "Nate", "Desmond", "Colby", "Jace", "Mekhi", "Austin"];
+const QLN = ["Johnson", "Williams", "Smith", "Brown", "Jones", "Davis", "Miller", "Wilson", "Moore", "Taylor", "Thomas", "Jackson", "White", "Harris", "Martin", "Thompson", "Robinson", "Clark", "Lewis", "Walker", "Hall", "Allen", "Young", "King", "Wright", "Scott", "Green", "Baker", "Adams", "Nelson", "Hill", "Campbell", "Mitchell", "Carter", "Roberts", "Turner", "Phillips", "Parker", "Evans", "Edwards", "Collins", "Stewart", "Morris", "Rogers", "Reed", "Cook", "Bell", "Murphy", "Bailey", "Cooper", "Richardson", "Cox", "Howard", "Ward", "Peterson", "Gray", "James", "Watson", "Brooks", "Kelly", "Sanders", "Price", "Bennett", "Wood", "Barnes", "Ross", "Henderson", "Coleman", "Jenkins", "Perry", "Powell", "Long", "Patterson", "Hughes", "Washington", "Butler", "Simmons", "Foster", "Bryant", "Alexander", "Russell", "Griffin", "Hayes", "Myers", "Ford", "Hamilton", "Graham", "Sullivan", "Wallace", "Woods"];
+let qstate = null;
+function qNorm(c) {
+  c = c && typeof c === "object" ? c : {};
+  for (const [k, v] of Object.entries(QDEF)) if (c[k] == null) c[k] = v;
+  if (!["hard", "soft", "none"].includes(c.cap)) c.cap = "hard";
+  if (!["power", "all"].includes(c.field)) c.field = "power";
+  if (!["draft", "open"].includes(c.entry)) c.entry = "draft";
+  if (![5, 10, 20].includes(c.seasons)) c.seasons = 10;
+  return c;
+}
+const qField = c => c.field === "power" ? BASE.slice() : nAll();
+const q$ = m => m >= 99.5 ? `$${Math.round(m)}M` : m >= 0.995 ? `$${m.toFixed(1)}M` : `$${Math.round(m * 1000)}K`;
+const qCl = (x, a, b) => Math.max(a, Math.min(b, x));
+// what a team may spend in all (salary, dead money and tax)
+const qBudget = (c, t) => c.cap === "hard" ? QCAP : c.cap === "soft" ? QCAP * (0.8 + nFanV(t)) : QCAP * (0.4 + 2 * Math.pow(nFanV(t), 1.2));
+const qTaxOf = (c, pay) => c.cap === "soft" ? Math.max(0, pay - QCAP) * QTAX : 0;
+const qSpend = (c, pay) => pay + qTaxOf(c, pay);
+function qPower(ros) {
+  let s = 0, w = 0;
+  for (const [pos, P] of Object.entries(QP)) {
+    const L = ros.filter(p => p.pos === pos).map(p => p.ovr).sort((a, b) => b - a);
+    for (let i = 0; i < P.st; i++) { s += (L[i] ?? 35) * P.w; w += P.w; }
+    for (let i = P.st; i < P.st + Math.ceil(P.st / 2); i++) { s += (L[i] ?? 35) * P.w * 0.1; w += P.w * 0.1; }   // a little depth
+  }
+  return s / w;
+}
+function qRun(c, seed) {
+  const R = rng(seed), ids = qField(c), N = ids.length, ctx = { nid: 1 }, P = [], dead = {}, RO = {}, states = ids.map(t => TEAM[t].state);
+  const mk = (pos, age, ovr, pot, st) => { const p = { id: ctx.nid++, n: `${QFN[R() * QFN.length | 0]} ${QLN[R() * QLN.length | 0]}`, pos, age, ovr: Math.round(qCl(ovr, 30, 99)), pot: 0, st, team: null, c: null, how: "", draft: null }; p.pot = Math.round(qCl(Math.max(pot, p.ovr), p.ovr, 99)); P.push(p); return p; };
+  const raw = p => { const x = Math.max(0, (p.ovr - 46) / 50); let v = 5.2 * Math.pow(x, 2.4) * QP[p.pos].pay; if (p.age >= 30) v *= 0.75; if (p.age <= 22 && p.pot > p.ovr + 8) v *= 1.15; return v; };
+  let mult = 1; const value = p => qCl(QMIN + raw(p) * mult, QMIN, QCAP * QMAXP);
+  ids.forEach(t => RO[t] = []);
+  const ros = t => RO[t];
+  const join = (p, t) => { p.un = 0; if (p.team === t) return; if (p.team) leave(p); p.team = t; RO[t].push(p); };
+  const leave = p => { if (!p.team) return; const L = RO[p.team], i = L.indexOf(p); if (i >= 0) L.splice(i, 1); p.team = null; };
+  const pay = t => RO[t].reduce((s, p) => s + p.c.aav, 0) + (dead[t] || 0);
+  const rich = t => c.cap === "hard" ? 1 : qCl(1 + 0.7 * (qBudget(c, t) / QCAP - 1), 0.8, 2);
+  const reserve = t => Math.max(0, QROS - RO[t].length - 1) * QMIN;
+  const maxP = x => c.cap === "none" ? x : Math.min(x, QCAP * QMAXP);
+  const yrsFor = p => p.age <= 22 ? 3 + (R() * 3 | 0) : p.age <= 27 ? 2 + (R() * 3 | 0) : 1 + (R() * 2 | 0);
+  const sign = (p, t, aav, yrs, how, g) => { join(p, t); p.from = null; p.c = { aav: Math.max(QMIN, Math.round(aav * 1000) / 1000), yrs, len: yrs, g: g ?? qCl(0.25 + (p.ovr - 60) / 60, 0.2, 0.85), y0: 0 }; p.how = how; };
+  // ---- the starting rosters: quality from each program's rating, contracts scaled to what the team can spend
+  ids.forEach(t => {
+    const m = 60 + (TEAM[t].elo - 1500) / 20;
+    for (const [pos, Q] of Object.entries(QP)) for (let i = 0; i < Q.car; i++) {
+      const age = 18 + Math.floor(R() * R() * 12), ovr = m + (i < Q.st ? 3 : -6) + 6 * R.normal() + (age - 21) * 0.8;
+      const p = mk(pos, age, ovr, ovr + Math.max(0, 24 - age) * R() * 3, R() < 0.55 ? TEAM[t].state : states[R() * N | 0]); join(p, t);
+    }
+  });
+  { const tot = P.reduce((s, p) => s + raw(p), 0); mult = 0.88 * QCAP * N / tot; }
+  ids.forEach(t => {
+    const L = ros(t); L.forEach(p => { const y = 1 + (R() * 4 | 0); sign(p, t, value(p) * (0.8 + 0.4 * R()), y, "On the roster"); p.c.len = y + (R() * 2 | 0); });
+    const lim = Math.min(qBudget(c, t), c.cap === "soft" ? Infinity : QCAP * 9) * 0.95, cur = pay(t);
+    let target = c.cap === "hard" ? Math.min(cur, QCAP * 0.95) : c.cap === "soft" ? Math.min(cur, lim) : Math.min(cur, lim);
+    if (cur > target) L.forEach(p => p.c.aav = Math.max(QMIN, p.c.aav * target / cur));
+  });
+  const seasons = [];
+  for (let k = 0; k < c.seasons; k++) {
+    const y = 2027 + k, tr = { fa: [], re: [], draft: [], retire: [], cut: [], walk: 0 };
+    if (k > 0) {
+      const prev = seasons[k - 1], order = prev.res.table.slice().reverse(), win = {};
+      ids.forEach(t => { const x = prev.res.st[t]; win[t] = x ? x.w / (x.w + x.l) : 0.5; });
+      ids.forEach(t => dead[t] = 0);
+      // aging and development
+      P.forEach(p => {
+        p.age++;
+        const room = p.pot - p.ovr, d = p.age <= 21 ? 1 + room * (0.18 + 0.12 * R()) : p.age <= 24 ? room * (0.1 + 0.15 * R()) + R() * 2 : p.age <= 27 ? -1 + R() * 3 : p.age <= 30 ? -3 + R() * 3 : -6 + R() * 4;
+        p.ovr = Math.round(qCl(p.ovr + d + R.normal(), 30, 99)); p.pot = Math.max(p.pot, p.ovr);
+      });
+      // retirements
+      for (let i = P.length - 1; i >= 0; i--) { const p = P[i];
+        if (p.age >= 35 || (p.age >= 31 && R() < 0.22 + (p.age - 31) * 0.12) || (p.ovr < 44 && p.age >= 24 && !p.team) || (!p.team && (p.un >= 2 || (p.age >= 26 && R() < 0.5)))) {
+          if (p.team && p.ovr >= 75) tr.retire.push({ n: p.n, pos: p.pos, age: p.age, ovr: p.ovr, t: p.team }); leave(p); P.splice(i, 1); } }
+      // contracts run down; teams decide on the expiring ones
+      P.forEach(p => { if (p.team) { p.c.yrs--; p.c.y0++; } else p.un = (p.un || 0) + 1; });
+      const exp = P.filter(p => p.team && p.c.yrs <= 0).sort((a, b) => value(b) - value(a));
+      exp.forEach(p => {
+        const t = p.team, mates = ros(t).filter(x => x.pos === p.pos && x !== p && x.c.yrs > 0).sort((a, b) => b.ovr - a.ovr), Q = QP[p.pos];
+        const needed = mates.length < Q.car && (mates.length < Q.st || p.ovr > (mates[Q.st - 1]?.ovr ?? 0) - 4 || p.age <= 22);
+        const star = value(p) > 1.5, ask = maxP(value(p) * (1 + 0.15 * R()) * (star ? Math.max(1, rich(t)) : 1)), stay = (star ? 0.2 : 0.35) + 0.3 * win[t] + (p.st === TEAM[t].state ? 0.1 : 0) + (c.cap === "hard" ? 0 : 0.25 * (rich(t) - 1));
+        leave(p); const from = t;
+        if (needed && R() < stay && qSpend(c, pay(t) + ask + reserve(t)) <= qBudget(c, t)) { sign(p, t, ask, yrsFor(p), "Re-signed"); tr.re.push({ id: p.id, n: p.n, pos: p.pos, age: p.age, ovr: p.ovr, t, aav: p.c.aav, yrs: p.c.yrs }); }
+        else { p.from = from; p.c = null; }
+      });
+      // over the limit: release the worst value for the money (the guaranteed part left becomes dead money this year)
+      ids.forEach(t => {
+        let guard = 0;
+        while (qSpend(c, pay(t)) > qBudget(c, t) + 1e-6 && guard++ < 40) {
+          const L = ros(t).filter(p => p.how !== "Drafted" || p.c.y0 > 0).sort((a, b) => (value(a) - a.c.aav * (1 - a.c.g)) - (value(b) - b.c.aav * (1 - b.c.g)));
+          const p = L[0]; if (!p) break; const d = p.c.aav * p.c.yrs * p.c.g;
+          if (p.c.aav - d <= 0.01) break;
+          dead[t] += d; tr.cut.push({ n: p.n, pos: p.pos, ovr: p.ovr, t, dead: d, aav: p.c.aav }); leave(p); p.from = t; p.c = null;
+        }
+      });
+      // the new class: 18-year-olds
+      const cls = [], cn = N * 8;
+      for (let i = 0; i < cn; i++) { const pos = (() => { let r = R() * 53; for (const [ps, Q] of Object.entries(QP)) { r -= Q.car; if (r < 0) return ps; } return "OL"; })(); const o = 49 + 7 * R.normal(); cls.push(mk(pos, 18, o, o + 14 + 8 * R.normal(), states[R() * N | 0])); }
+      const grade = p => p.pot * 0.6 + p.ovr * 0.4;
+      const need = (t, pos) => { const L = ros(t).filter(p => p.pos === pos); return L.length < QP[pos].car ? 1 : 0; };
+      if (c.entry === "draft") {   // worst record picks first, 11 rounds; rookie-scale deals, 4 years, fully guaranteed
+        let pick = 0; const pool = cls.slice().sort((a, b) => grade(b) - grade(a));
+        for (let rd = 0; rd < 4; rd++) for (const t of order) {
+          if (ros(t).length >= QROS || qSpend(c, pay(t) + 1.4 * Math.exp(-(pick + 1) / 45) + reserve(t)) > qBudget(c, t)) continue;
+          let bi = 0, bv = -1e9; for (let i = 0; i < Math.min(pool.length, 30); i++) { const v = grade(pool[i]) + 6 * need(t, pool[i].pos) - 3 * i / 30; if (v > bv) { bv = v; bi = i; } }
+          const p = pool.splice(bi, 1)[0]; if (!p) break; pick++;
+          sign(p, t, Math.max(QMIN, 1.4 * Math.exp(-pick / 45)), 4, "Drafted", 1); p.draft = { rd: rd + 1, pick };
+          if (pick <= N * 2) tr.draft.push({ id: p.id, n: p.n, pos: p.pos, ovr: p.ovr, pot: p.pot, t, pick, rd: rd + 1, aav: p.c.aav });
+        }
+      }
+      // free agency: best players first; each team that needs the position or would start him makes an offer it can afford
+      const fa = P.filter(p => !p.team).sort((a, b) => value(b) - value(a));
+      fa.forEach(p => {
+        const v = value(p), rookie = p.age === 18; let best = null;
+        for (const t of ids) {
+          const L = ros(t), n = L.length;
+          const mates = L.filter(x => x.pos === p.pos).sort((a, b) => b.ovr - a.ovr), Q = QP[p.pos];
+          const nd = mates.length < Q.st ? 1 : p.ovr > (mates[Q.st - 1]?.ovr ?? 0) + 2 ? 0.7 : mates.length < Q.car ? 0.3 : 0;
+          if (!nd) continue;
+          let drop = null;
+          if (n >= QROS) { if (nd < 0.7) continue; drop = mates[mates.length - 1]; if (!drop || drop.ovr >= p.ovr) continue; }
+          const offer = maxP(Math.max(QMIN, v * (0.85 + 0.35 * nd) * rich(t) * (0.92 + 0.16 * R())));
+          const swing = drop ? drop.c.aav * drop.c.yrs * drop.c.g - drop.c.aav : 0;
+          if (qSpend(c, pay(t) + offer + swing + (drop ? 0 : reserve(t))) > qBudget(c, t)) continue;
+          const u = offer * (1 + (rookie ? 0.6 : 0.25) * win[t] + (TEAM[t].state === p.st ? (rookie ? 0.3 : 0.12) : 0) + (rookie ? 0.3 : 0.1) * nFanV(t)) + R() * 0.05 * v;
+          if (!best || u > best.u) best = { t, offer, u, drop };
+        }
+        if (best && best.drop) { const d = best.drop; dead[best.t] = (dead[best.t] || 0) + d.c.aav * d.c.yrs * d.c.g; tr.cut.push({ n: d.n, pos: d.pos, ovr: d.ovr, t: best.t, dead: d.c.aav * d.c.yrs * d.c.g, aav: d.c.aav }); leave(d); d.from = best.t; d.c = null; }
+        if (best) { const from = p.from; sign(p, best.t, best.offer, rookie ? 3 : yrsFor(p), rookie ? "Signed as a rookie" : "Free agent"); if (!rookie || p.ovr >= 60) tr.fa.push({ id: p.id, n: p.n, pos: p.pos, age: p.age, ovr: p.ovr, t: best.t, from: from || null, aav: p.c.aav, yrs: p.c.yrs }); }
+      });
+      // fill every roster to 53 and every starting spot: leftovers at the minimum, then walk-ons
+      ids.forEach(t => {
+        for (const [pos, Q] of Object.entries(QP)) {
+          while (ros(t).filter(p => p.pos === pos).length < Q.st || (ros(t).length < QROS && ros(t).filter(p => p.pos === pos).length < Q.car)) {
+            let p = P.filter(x => !x.team && x.pos === pos).sort((a, b) => b.ovr - a.ovr)[0];
+            if (!p) { p = mk(pos, 19 + (R() * 4 | 0), 40 + 6 * R(), 50, TEAM[t].state); tr.walk++; }
+            sign(p, t, QMIN, 1, p.how === "" ? "Walk-on" : "Minimum deal", 0);
+          }
+        }
+        while (ros(t).length < QROS) { const p = mk(["OL", "DL", "WR", "LB", "CB"][R() * 5 | 0], 19, 40 + 6 * R(), 50, TEAM[t].state); sign(p, t, QMIN, 1, "Walk-on", 0); tr.walk++; }
+        while (ros(t).length > QROS) { const p = ros(t).sort((a, b) => a.ovr - b.ovr).find(x => ros(t).filter(z => z.pos === x.pos).length > QP[x.pos].st); if (!p) break; dead[t] += p.c.aav * p.c.yrs * p.c.g; leave(p); p.c = null; }
+      });
+      // a hard cap is hard: still over, cut whoever saves the most (backups first) and fill the spot at the minimum
+      if (c.cap === "hard") ids.forEach(t => {
+        for (let g2 = 0; pay(t) > QCAP + 1e-6 && g2 < 30; g2++) {
+          const L = ros(t), strt = new Set();
+          Object.keys(QP).forEach(pos => L.filter(p => p.pos === pos).sort((a, b) => b.ovr - a.ovr).slice(0, QP[pos].st).forEach(p => strt.add(p)));
+          const cand = L.map(p => ({ p, save: p.c.aav - p.c.aav * p.c.yrs * p.c.g - QMIN, s: strt.has(p) ? 1 : 0 })).filter(x => x.save > 1e-6).sort((a, b) => a.s - b.s || b.save - a.save);
+          if (!cand.length) break;
+          const p = cand[0].p, d = p.c.aav * p.c.yrs * p.c.g; dead[t] += d; tr.cut.push({ n: p.n, pos: p.pos, ovr: p.ovr, t, dead: d, aav: p.c.aav }); leave(p); p.from = t; p.c = null;
+          let w = P.filter(x => !x.team && x.pos === p.pos && x !== p).sort((a, b) => b.ovr - a.ovr)[0];
+          if (!w) { w = mk(p.pos, 19 + (R() * 4 | 0), 40 + 6 * R(), 50, TEAM[t].state); tr.walk++; }
+          sign(w, t, QMIN, 1, w.how === "" ? "Walk-on" : "Minimum deal", 0);
+        }
+      });
+      for (let i = P.length - 1; i >= 0; i--) if (!P[i].team && P[i].age === 18 && c.entry === "draft") P[i].how = "Undrafted";
+      tr.fa.sort((a, b) => b.aav - a.aav); tr.re.sort((a, b) => b.aav - a.aav);
+    }
+    // kickoff: payrolls, team strength, the season
+    const pw = {}, elo = {}, book = {}; ids.forEach(t => { pw[t] = qPower(ros(t)); });
+    const mu = ids.reduce((s, t) => s + pw[t], 0) / N, sd = Math.sqrt(ids.reduce((s, t) => s + (pw[t] - mu) ** 2, 0) / N) || 1;
+    nAll().forEach(t => elo[t] = 1500); ids.forEach(t => elo[t] = 1500 + (pw[t] - mu) / sd * 115);
+    ids.forEach(t => { const sal = P.reduce((s, p) => s + (p.team === t ? p.c.aav : 0), 0), d = dead[t] || 0, tax = qTaxOf(c, sal + d); book[t] = { sal, dead: d, tax, total: sal + d, budget: qBudget(c, t) }; });
+    const res = zSeason(R, { field: c.field, rounds: 12, playoff: 12, pairing: "dutch" }, y, elo);
+    const snap = P.filter(p => p.team).map(p => ({ id: p.id, n: p.n, pos: p.pos, age: p.age, ovr: p.ovr, pot: p.pot, t: p.team, aav: p.c.aav, yrs: p.c.yrs, len: p.c.len, g: p.c.g, how: p.how, draft: p.draft, st: p.st }));
+    seasons.push({ year: y, snap, book, pw, elo0: { ...elo }, res, tr, mult });
+  }
+  return { seed, seasons, ids };
+}
+// ---------- Pro Contracts: state and views ----------
+function qInit() {
+  if (qstate) return;
+  let cfg; try { cfg = JSON.parse(localStorage.getItem(QKEY)); } catch (e) { cfg = null; }
+  cfg = qNorm(cfg); qstate = { cfg, tab: "overview", yr: 0, team: idOf("Michigan"), sort: "total", run: qRun(cfg, 2027) };
+}
+function qApply(keepSeed = true) {
+  qstate.cfg = qNorm(qstate.cfg);
+  try { localStorage.setItem(QKEY, JSON.stringify(qstate.cfg)); } catch (e) { /* private window */ }
+  qstate.run = qRun(qstate.cfg, keepSeed ? qstate.run.seed : 2027); qstate.yr = Math.min(qstate.yr, qstate.cfg.seasons - 1);
+  if (!qstate.run.ids.includes(qstate.team)) qstate.team = idOf("Michigan");
+  viewPro();
+}
+const QTABS = [["overview", "Overview"], ["payroll", "Payrolls"], ["team", "Team"], ["moves", "Signings"], ["players", "Players"], ["history", "History"]];
+const QCAPN = { hard: "Hard cap", soft: "Soft cap and luxury tax", none: "No cap" };
+function viewPro(tab) {
+  qInit(); qstate.tab = tab || qstate.tab;
+  const c = qstate.cfg, run = qstate.run;
+  $("#rail").hidden = false;
+  $("#tabs").innerHTML = QTABS.map(([k, l]) => `<button role="tab" aria-selected="${k === qstate.tab}" data-qtab="${k}">${l}</button>`).join("");
+  $("#sub").textContent = `Pro Contracts: ${run.ids.length} programs with 53-man rosters on real contracts. ${QCAPN[c.cap]}${c.cap === "none" ? "" : ` (${q$(QCAP)})`}, ${c.entry === "draft" ? "a rookie draft" : "an open market for rookies"}, ${c.seasons} seasons from ${run.seasons[0].year}.`;
+  const s = run.seasons[qstate.yr], tops = run.ids.map(t => s.book[t].total);
+  $("#tally").innerHTML = `<div><b>${run.ids.length}</b><span>Teams</span></div><div><b>${(run.ids.length * QROS).toLocaleString()}</b><span>Players</span></div><div><b>${q$(Math.max(...tops))}</b><span>Top payroll</span></div><div><b>${c.seasons}</b><span>Seasons</span></div>`;
+  ({ overview: qOverview, payroll: qPayView, team: qTeamView, moves: qMovesView, players: qPlayersView, history: qHistView })[qstate.tab]();
+}
+const qSeg = (name, opts, cur) => `<div class="seg" role="group">${opts.map(([k, l]) => `<button data-qset="${name}" data-qval="${k}" aria-pressed="${k === String(cur)}">${esc(l)}</button>`).join("")}</div>`;
+const qControls = () => `<div class="actions"><button class="btn" data-qact="sim">Simulate a new history</button>
+  <label class="small muted">Seed <input id="qSeed" type="number" value="${qstate.run.seed}" style="width:110px"></label><button class="btn ghost" data-qact="seed">Replay seed</button></div>`;
+const qYears = () => bPills("qyr", qstate.run.seasons.map(s => String(s.year)), qstate.yr);
+const qNm = t => esc(TEAM[t].name);
+const qCorr = (xs, ys) => { const n = xs.length, mx = xs.reduce((a, b) => a + b, 0) / n, my = ys.reduce((a, b) => a + b, 0) / n; let sxy = 0, sxx = 0, syy = 0; for (let i = 0; i < n; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; syy += (ys[i] - my) ** 2; } return sxy / Math.sqrt(sxx * syy || 1); };
+const qPayRank = (s, t) => { const L = Object.keys(s.book).sort((a, b) => s.book[b].total - s.book[a].total); return L.indexOf(t) + 1; };
+const qCapCell = (c, b) => c.cap === "none" ? `<span class="muted">${q$(b.budget - b.total)} of budget left</span>` : b.total > QCAP ? `<span class="L">${q$(b.total - QCAP)} over</span>` : `${q$(QCAP - b.total)}`;
+function qOverview() {
+  const c = qstate.cfg, run = qstate.run;
+  const rows = run.seasons.map((s, i) => { const ch = s.res.champ, x = s.res.st[ch], b = s.book[ch];
+    return `<tr class="click" data-qyr="${i}" data-qgo="payroll"><td class="n">${s.year}</td><td>${tn(ch)}</td><td class="n">${x.w}-${x.l}</td><td class="n">${q$(b.total)}</td><td class="n">${bOrd(qPayRank(s, ch))}</td><td class="n">${qCorr(run.ids.map(t => s.book[t].total), run.ids.map(t => s.res.st[t].w)).toFixed(2)}</td></tr>`; }).join("");
+  const titles = {}; run.seasons.forEach(s => titles[s.res.champ] = (titles[s.res.champ] || 0) + 1);
+  const avgRank = (run.seasons.reduce((a, s) => a + qPayRank(s, s.res.champ), 0) / run.seasons.length).toFixed(1);
+  $("#main").innerHTML = `
+  <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes replay the whole history. <button class="linkbtn" data-qact="reset">Reset to defaults</button></span></div>
+    <div class="opts">
+      <div class="opt"><span class="lab">Salary cap</span>${qSeg("cap", [["hard", "Hard cap"], ["soft", "Soft cap + tax"], ["none", "No cap"]], c.cap)}
+        <div class="hint">${{ hard: `Like the NFL: every team spends up to ${q$(QCAP)} (salary plus dead money), no exceptions. Over it, a team has to cut players.`, soft: `Like MLB: ${q$(QCAP)} is the line, but teams can go over and pay a ${QTAX}x luxury tax on every dollar above it. Budgets run from ${q$(QCAP * 0.8)} to ${q$(QCAP * 1.8)} with the fan base.`, none: `Like European soccer: each team spends what its fan base brings in, from about ${q$(QCAP * 0.4)} up to ${q$(QCAP * 2.4)}. The big brands can buy whoever they want.` }[c.cap]}</div></div>
+      <div class="opt"><span class="lab">Rookies</span>${qSeg("entry", [["draft", "Draft"], ["open", "Open market"]], c.entry)}
+        <div class="hint">${c.entry === "draft" ? "Each year's 18-year-olds go in an 4-round draft, worst record first, on rookie-scale deals (4 years, fully guaranteed). The undrafted become free agents." : "No draft: 18-year-olds sign wherever they like, like recruiting, and they care more about winning, home and the brand than veterans do."}</div></div>
+      <div class="opt"><span class="lab">Field</span>${qSeg("field", [["power", "68 power programs"], ["all", "All 138 FBS"]], c.field)}
+        <div class="hint">One league. The schedule is the Swiss system: 12 rounds paired by record, then a 12-team playoff.</div></div>
+      <div class="opt"><span class="lab">Seasons</span>${qSeg("seasons", [["5", "5"], ["10", "10"], ["20", "20"]], c.seasons)}
+        <div class="hint">Players age, develop, retire, and their contracts run out.</div></div>
+    </div></section>
+  ${qControls()}
+  <div class="grid2">
+    <section class="card"><h2>Champions</h2><div class="tw"><table><thead><tr><th class="n">Year</th><th>Champion</th><th class="n">Record</th><th class="n">Payroll</th><th class="n">Payroll rank</th><th class="n">Money vs wins</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="small muted">Money vs wins is the correlation between every team's payroll and its regular-season wins that year (0 = none, 1 = money is everything). Champions' average payroll rank: ${avgRank}. Most titles: ${Object.entries(titles).sort((a, b) => b[1] - a[1]).map(([t, k]) => `${qNm(t)} ${k}`).join(", ")}.</p></section>
+    <section class="card"><h2>How it works</h2>
+      <p class="small">Every program carries 53 players: ${QPOS.map(p => `${p[2]} ${p[0]}`).join(", ")}. Each has a position, an age, a rating (overall, out of 99), a ceiling, a home state and a contract: years, salary per year (AAV) and how much of it is guaranteed. The starting rosters come from each program's current strength.</p>
+      <p class="small">Each offseason: players age a year (young ones grow toward their ceiling, veterans past 30 decline), older and fringe players retire, and every contract loses a year. Teams try to re-sign their expiring players if they need them and can afford them; players who like winning and home are likelier to stay. Teams over the limit cut players (the guaranteed money left counts as dead money). Then ${c.entry === "draft" ? "the draft" : "the rookie market"}, then free agency: the best players sign first, with whichever team's offer means most to them (money, then winning, home state and the brand).</p>
+      <p class="small">Team strength comes straight from the roster: the starters, weighted by position (the quarterback most), plus a little depth. Salaries follow ratings and position: a great quarterback costs about twice what a great linebacker does, and ${c.cap === "none" ? "with no cap there's no maximum either: a rich team can pay a star whatever it takes" : `nobody can take more than ${Math.round(QMAXP * 100)}% of the cap (${q$(QCAP * QMAXP)})`}. Every roster spot costs at least ${q$(QMIN)}.</p></section>
+  </div>`;
+}
+function qPayView() {
+  const c = qstate.cfg, run = qstate.run, s = run.seasons[qstate.yr], st = s.res.st;
+  const top = t => s.snap.filter(p => p.t === t).sort((a, b) => b.aav - a.aav)[0];
+  const ids = run.ids.slice().sort((a, b) => qstate.sort === "wins" ? st[b].w - st[a].w || s.book[b].total - s.book[a].total : qstate.sort === "power" ? s.pw[b] - s.pw[a] : s.book[b].total - s.book[a].total);
+  const mx = Math.max(...ids.map(t => Math.max(s.book[t].total + s.book[t].tax, c.cap === "none" ? 0 : QCAP)));
+  const rows = ids.map((t, i) => { const b = s.book[t], p = top(t), w = x => (x / mx * 100).toFixed(1) + "%";
+    return `<tr class="click" data-qteam="${t}"><td class="n">${i + 1}</td><td style="white-space:nowrap">${tn(t)}</td><td style="min-width:180px"><div style="position:relative;height:14px;background:var(--line,#e4e7e1);border-radius:3px">
+        <div style="position:absolute;left:0;top:0;bottom:0;width:${w(b.sal)};background:#3f7f52;border-radius:3px"></div>
+        <div style="position:absolute;left:${w(b.sal)};top:0;bottom:0;width:${w(b.dead)};background:#b9493b"></div>
+        <div style="position:absolute;left:${w(b.total)};top:0;bottom:0;width:${w(b.tax)};background:#d0a03c"></div>
+        ${c.cap === "none" ? "" : `<div style="position:absolute;left:${w(QCAP)};top:-2px;bottom:-2px;width:2px;background:#222"></div>`}</div></td>
+      <td class="n"><b>${q$(b.total)}</b></td><td class="n small">${qCapCell(c, b)}</td><td class="n small">${b.dead ? q$(b.dead) : "–"}</td>${c.cap === "soft" ? `<td class="n small">${b.tax ? q$(b.tax) : "–"}</td>` : ""}
+      <td class="small nw">${p ? `${esc(p.n)} (${p.pos}) ${q$(p.aav)}` : ""}</td><td class="n">${Math.round(s.pw[t])}</td><td class="n">${st[t].w}-${st[t].l}</td><td class="small">${s.res.fin[t] ? ZLV[s.res.fin[t]] : ""}</td></tr>`; }).join("");
+  const srt = (k, l) => `<button class="btn ${qstate.sort === k ? "" : "ghost"}" data-qsort="${k}" style="padding:5px 9px">${l}</button>`;
+  $("#main").innerHTML = `${qControls()}${qYears()}<div class="actions"><span class="small muted">Sort by</span>${srt("total", "Payroll")}${srt("wins", "Wins")}${srt("power", "Roster rating")}</div>
+    <p class="muted small">${s.year} payrolls at kickoff. Green = salaries, red = dead money from cut players${c.cap === "soft" ? ", gold = luxury tax" : ""}${c.cap === "none" ? "" : `; the black line is the ${q$(QCAP)} cap`}. Roster rating = the starters' weighted overall. Money vs wins this year: ${qCorr(run.ids.map(t => s.book[t].total), run.ids.map(t => st[t].w)).toFixed(2)}. Tap a team for its roster.</p>
+    <section class="card wct"><div class="tw"><table><thead><tr><th class="n">#</th><th>Team</th><th>Payroll</th><th class="n">Total</th><th class="n">${c.cap === "none" ? "Budget" : "Cap space"}</th><th class="n">Dead</th>${c.cap === "soft" ? '<th class="n">Tax</th>' : ""}<th>Top contract</th><th class="n">Rating</th><th class="n">W-L</th><th>Finish</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+}
+function qTeamView() {
+  const c = qstate.cfg, run = qstate.run, s = run.seasons[qstate.yr], t = run.ids.includes(qstate.team) ? qstate.team : run.ids[0], b = s.book[t], x = s.res.st[t];
+  const L = s.snap.filter(p => p.t === t), order = Object.keys(QP);
+  L.sort((a, b2) => order.indexOf(a.pos) - order.indexOf(b2.pos) || b2.ovr - a.ovr);
+  const startN = {}; const rows = L.map(p => { startN[p.pos] = (startN[p.pos] || 0) + 1; const st = startN[p.pos] <= QP[p.pos].st;
+    return `<tr${st ? "" : ' class="muted"'}><td>${p.pos}${st ? "" : ` <span class="small">${startN[p.pos]}</span>`}</td><td class="nw">${esc(p.n)}${st ? ' <span class="chip">Starter</span>' : ""}</td><td class="n">${p.age}</td><td class="n"><b>${p.ovr}</b></td><td class="n small">${p.pot}</td><td class="n">${q$(p.aav)}</td><td class="n">${p.yrs} of ${p.len}</td><td class="n small">${Math.round(p.g * 100)}%</td><td class="small nw">${esc(p.how)}${p.draft ? ` (rd ${p.draft.rd}, #${p.draft.pick})` : ""}</td><td class="small">${esc(p.st)}</td></tr>`; }).join("");
+  const grp = order.map(pos => [pos, L.filter(p => p.pos === pos).reduce((a, p) => a + p.aav, 0)]), col = ["#1d5e3a", "#3f7f52", "#6f9a5c", "#94b47f", "#b4c7a6", "#c58a2c", "#d0a03c", "#e0bd6e", "#8aa0b8", "#b0bfcf", "#d6dde6"];
+  const bar = `<div style="display:flex;height:18px;border-radius:4px;overflow:hidden;margin:6px 0">${grp.map(([pos, v], i) => `<div title="${pos} ${q$(v)}" style="width:${(v / b.sal * 100).toFixed(2)}%;background:${col[i]}"></div>`).join("")}</div>
+    <p class="small">${grp.map(([pos, v], i) => `<span style="display:inline-block;width:10px;height:10px;background:${col[i]};border-radius:2px"></span> ${pos} ${q$(v)}`).join(" &nbsp; ")}</p>`;
+  const hist = run.seasons.map(s2 => `<tr><td class="n">${s2.year}</td><td class="n">${q$(s2.book[t].total)}</td><td class="n">${bOrd(qPayRank(s2, t))}</td><td class="n">${Math.round(s2.pw[t])}</td><td class="n">${s2.res.st[t].w}-${s2.res.st[t].l}</td><td class="small">${s2.res.fin[t] ? ZLV[s2.res.fin[t]] : ""}</td></tr>`).join("");
+  $("#main").innerHTML = `${qControls()}${qYears()}
+    <div class="actions"><select id="qTeamPick" aria-label="Team">${run.ids.slice().sort((a, b2) => TEAM[a].name.localeCompare(TEAM[b2].name)).map(i => `<option value="${i}" ${i === t ? "selected" : ""}>${esc(TEAM[i].name)}</option>`).join("")}</select></div>
+    <div class="grid2"><section class="card"><h2>${tn(t)}</h2>
+      <table><tbody><tr><td>${s.year} payroll</td><td><b>${q$(b.total)}</b> (${bOrd(qPayRank(s, t))} of ${run.ids.length})</td></tr>
+        <tr><td>Salaries / dead money</td><td>${q$(b.sal)} / ${b.dead ? q$(b.dead) : "none"}</td></tr>
+        <tr><td>${c.cap === "none" ? "Budget" : "Cap"}</td><td>${c.cap === "none" ? q$(b.budget) : `${q$(QCAP)}; ${b.total > QCAP ? qCapCell(c, b) : `${q$(QCAP - b.total)} of space`}`}${c.cap === "soft" ? ` · budget ${q$(b.budget)}${b.tax ? ` · tax ${q$(b.tax)}` : ""}` : ""}</td></tr>
+        <tr><td>Roster rating</td><td>${Math.round(s.pw[t])}</td></tr>
+        <tr><td>Season</td><td>${x.w}-${x.l}${s.res.fin[t] ? ", " + ZLV[s.res.fin[t]].toLowerCase() : ""}</td></tr></tbody></table>
+      <h3>Where the money goes</h3>${bar}</section>
+      <section class="card"><h2>Every season</h2><div class="tw"><table><thead><tr><th class="n">Year</th><th class="n">Payroll</th><th class="n">Rank</th><th class="n">Rating</th><th class="n">W-L</th><th>Finish</th></tr></thead><tbody>${hist}</tbody></table></div></section></div>
+    <section class="card wct"><h2>${s.year} roster</h2><p class="small muted">Starters first at each position. Contract = years left of its length; guaranteed = the share that would become dead money if he's cut.</p>
+      <div class="tw"><table><thead><tr><th>Pos</th><th>Player</th><th class="n">Age</th><th class="n">Ovr</th><th class="n">Ceiling</th><th class="n">AAV</th><th class="n">Contract</th><th class="n">Gtd</th><th>Acquired</th><th>From</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+}
+function qMovesView() {
+  if (qstate.yr === 0 && qstate.run.seasons.length > 1) qstate.yr = 1;
+  const run = qstate.run, s = run.seasons[qstate.yr], tr = s.tr;
+  const list = (title, sub, L, cols, row) => `<section class="card wct"><h3>${title}</h3>${sub ? `<p class="small muted">${sub}</p>` : ""}<div class="tw"><table><thead><tr>${cols.map(x => `<th${/^(AAV|Yrs|Ovr|Age|Pick|Dead|Total)$/.test(x) ? ' class="n"' : ""}>${x}</th>`).join("")}</tr></thead><tbody>${L.length ? L.map(row).join("") : `<tr><td colspan="${cols.length}" class="muted small">None</td></tr>`}</tbody></table></div></section>`;
+  const body = qstate.yr === 0 ? `<p class="muted">${s.year} is the first season: everyone starts on the roster they have. Pick a later year to see that offseason's moves.</p>` : `<div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(min(560px,100%),1fr))">
+    ${list("Biggest free-agent deals", `${tr.fa.length} signings${tr.walk ? `, plus ${tr.walk} walk-ons` : ""}.`, tr.fa.slice(0, 25), ["Player", "To", "From", "Ovr", "Age", "AAV", "Yrs", "Total"], x => `<tr><td class="nw">${esc(x.n)} <span class="small muted">${x.pos}</span></td><td>${tn(x.t)}</td><td class="small">${x.from ? qNm(x.from) : x.age === 18 ? "Rookie" : "Free agent"}</td><td class="n">${x.ovr}</td><td class="n">${x.age}</td><td class="n"><b>${q$(x.aav)}</b></td><td class="n">${x.yrs}</td><td class="n">${q$(x.aav * x.yrs)}</td></tr>`)}
+    ${list("Biggest re-signings", `${tr.re.length} players stayed.`, tr.re.slice(0, 25), ["Player", "Team", "Ovr", "Age", "AAV", "Yrs"], x => `<tr><td class="nw">${esc(x.n)} <span class="small muted">${x.pos}</span></td><td>${tn(x.t)}</td><td class="n">${x.ovr}</td><td class="n">${x.age}</td><td class="n">${q$(x.aav)}</td><td class="n">${x.yrs}</td></tr>`)}
+    ${qstate.cfg.entry === "draft" ? list("Draft: first two rounds", "Worst record picks first; rookie-scale deals, 4 years, fully guaranteed.", tr.draft.slice(0, run.ids.length * 2), ["Pick", "Player", "Team", "Ovr", "Ceiling", "AAV"], x => `<tr><td class="n">${x.pick}</td><td class="nw">${esc(x.n)} <span class="small muted">${x.pos}</span></td><td>${tn(x.t)}</td><td class="n">${x.ovr}</td><td class="n">${x.pot}</td><td class="n">${q$(x.aav)}</td></tr>`) : ""}
+    ${list("Cuts", "Released to get under the limit; the guaranteed money left counts this year.", tr.cut.slice().sort((a, b) => b.aav - a.aav).slice(0, 20), ["Player", "Team", "Ovr", "AAV", "Dead"], x => `<tr><td class="nw">${esc(x.n)} <span class="small muted">${x.pos}</span></td><td>${tn(x.t)}</td><td class="n">${x.ovr}</td><td class="n">${q$(x.aav)}</td><td class="n">${q$(x.dead)}</td></tr>`)}
+    ${list("Retirements", "Players rated 75 or better who hung it up.", tr.retire.slice().sort((a, b) => b.ovr - a.ovr).slice(0, 20), ["Player", "Last team", "Age", "Ovr"], x => `<tr><td class="nw">${esc(x.n)} <span class="small muted">${x.pos}</span></td><td>${tn(x.t)}</td><td class="n">${x.age}</td><td class="n">${x.ovr}</td></tr>`)}
+  </div>`;
+  $("#main").innerHTML = `${qControls()}${qYears()}<p class="muted small">The ${s.year} offseason, before kickoff.</p>${body}`;
+}
+function qPlayersView() {
+  const run = qstate.run, s = run.seasons[qstate.yr];
+  const best = s.snap.slice().sort((a, b) => b.ovr - a.ovr || b.aav - a.aav).slice(0, 60), paid = s.snap.slice().sort((a, b) => b.aav - a.aav).slice(0, 40);
+  const row = (p, i) => `<tr class="click" data-qteam="${p.t}"><td class="n">${i + 1}</td><td class="nw">${esc(p.n)} <span class="small muted">${p.pos}</span></td><td>${tn(p.t)}</td><td class="n">${p.age}</td><td class="n"><b>${p.ovr}</b></td><td class="n">${q$(p.aav)}</td><td class="n">${p.yrs} of ${p.len}</td><td class="small nw">${esc(p.how)}</td></tr>`;
+  const head = `<thead><tr><th class="n">#</th><th>Player</th><th>Team</th><th class="n">Age</th><th class="n">Ovr</th><th class="n">AAV</th><th class="n">Contract</th><th>Acquired</th></tr></thead>`;
+  $("#main").innerHTML = `${qControls()}${qYears()}<div class="grid2">
+    <section class="card wct"><h2>Best players, ${s.year}</h2><div class="tw"><table>${head}<tbody>${best.map(row).join("")}</tbody></table></div></section>
+    <section class="card wct"><h2>Biggest contracts</h2><div class="tw"><table>${head}<tbody>${paid.map(row).join("")}</tbody></table></div></section></div>`;
+}
+function qHistView() {
+  const c = qstate.cfg, run = qstate.run;
+  const ids = run.ids.slice().sort((a, b) => run.seasons.reduce((x, s) => x + s.book[b].total, 0) - run.seasons.reduce((x, s) => x + s.book[a].total, 0));
+  $("#main").innerHTML = `${qControls()}<p class="muted small">Every team's payroll each season (shaded by rank: darker = more money) with its record; W marks a title. Sorted by total spending. Tap a team for its roster.</p>
+    <div class="tw"><table><thead><tr><th>Team</th>${run.seasons.map(s => `<th class="n">${s.year}</th>`).join("")}<th class="n">Total</th><th class="n">Titles</th></tr></thead><tbody>${ids.map(t => `<tr class="click" data-qteam="${t}"><td style="white-space:nowrap">${tn(t)}</td>${run.seasons.map(s => { const r = qPayRank(s, t), a = Math.max(0, 1 - (r - 1) / run.ids.length), x = s.res.st[t];
+      return `<td class="n nw" style="background:rgba(29,94,58,${(a * 0.75).toFixed(2)});color:${a > 0.55 ? "#fff" : "var(--ink)"};font-size:12px">${q$(s.book[t].total)}<br>${x.w}-${x.l}${s.res.champ === t ? " W" : ""}</td>`; }).join("")}<td class="n">${q$(run.seasons.reduce((x, s) => x + s.book[t].total, 0))}</td><td class="n">${run.seasons.filter(s => s.res.champ === t).length || ""}</td></tr>`).join("")}</tbody></table></div>`;
+}
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-qtab],[data-qact],[data-qset],[data-qyr],[data-qteam],[data-qsort]"); if (!t || !qstate) return;
+  if (t.dataset.qtab) { location.hash = "#pro/" + t.dataset.qtab; return; }
+  if (t.dataset.qyr != null) { qstate.yr = +t.dataset.qyr; if (t.dataset.qgo) location.hash = "#pro/" + t.dataset.qgo; else viewPro(); return; }
+  if (t.dataset.qteam) { qstate.team = t.dataset.qteam; location.hash = "#pro/team"; return; }
+  if (t.dataset.qsort) { qstate.sort = t.dataset.qsort; viewPro(); return; }
+  const c = qstate.cfg;
+  if (t.dataset.qset) { const k = t.dataset.qset, v = t.dataset.qval; c[k] = k === "seasons" ? +v : v; qApply(); return; }
+  const act = t.dataset.qact;
+  if (act === "sim") { qstate.run = qRun(c, (Math.random() * 1e9) | 0); viewPro(); }
+  if (act === "seed") { const v = parseInt($("#qSeed").value, 10); if (Number.isFinite(v)) { qstate.run = qRun(c, v); viewPro(); } }
+  if (act === "reset") { qstate.cfg = qNorm({}); qApply(false); }
+});
+document.addEventListener("change", e => { if (e.target.id === "qTeamPick" && qstate) { qstate.team = e.target.value; qTeamView(); } });
 function route() {
   const [page, tab] = location.hash.replace(/^#/, "").split("/");
   if (page === "independent") viewIndependent(TABS.some(t => t[0] === tab) ? tab : "overview");
@@ -4418,6 +4744,7 @@ function route() {
   else if (page === "big5") viewBig5(BTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (page === "worldcup") viewWC(WTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (page === "swiss") viewSwiss(ZTABS.some(t => t[0] === tab) ? tab : "overview");
+  else if (page === "pro") viewPro(QTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (MSCN[page]) { mScenario(page); viewMega(MTABS.some(t => t[0] === tab) ? tab : "overview"); }
   else viewHome();
   window.scrollTo(0, 0);
