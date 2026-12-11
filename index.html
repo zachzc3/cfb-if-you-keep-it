@@ -95,6 +95,10 @@ select, input[type=number] { border: 1px solid var(--line); background: var(--su
 .ntm img { width: 18px; height: 18px; object-fit: contain; }
 .ntm .nm { flex: 1; min-width: 0; }
 .ntm:not(.on) { opacity: .55; }
+.ncs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 900px) { .ncs { grid-template-columns: 1fr; } }
+.ncs td, .ncs th { white-space: nowrap; }
+.ncs .chip { font-size: 10px; padding: 1px 5px; }
 .nst { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 18px; }
 @media (max-width: 1000px) { .nst { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .nst { grid-template-columns: 1fr; } }
@@ -2305,6 +2309,7 @@ const NREG = [["Northwest", 46.5, -121], ["Bay", 37.6, -122], ["Pacific", 34, -1
   ["Cumberland", 36.2, -86.8], ["Hill Country", 30.3, -98.5], ["Coastal", 36, -76.5], ["Mid-Atlantic", 40, -75.2], ["Gulf Coast", 29.8, -95.4], ["Great Plains", 41, -100]];
 const NPLAY = { 2: "8", 4: "16", 6: "24", 8: "32" };
 const NX = { partner: "Rival game", place: "Same place, another conference", g6: "Group of Six" };
+const NXS = { partner: "Rival", place: "Same place", g6: "Group of Six" };   // short labels for the setup buttons
 const field80 = () => { const val = t => mPrest(t) + (TEAM[t].elo - 1300) / 10; return BASE.concat([...G6IDS].sort((a, b) => val(b) - val(a)).slice(0, 12)); };
 const nOrd = n => ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th"][n];
 // the field: the 68 power programs (minus any dropped) plus Group of Six programs, ranked by prestige plus current rating
@@ -2689,8 +2694,8 @@ function nOverview() {
         <span class="lab" style="margin-top:10px">Draw the divisions</span>${nSeg("draw", NDRAW, c.draw)}
         <div class="hint">${c.draw === "bal" ? "Balanced prestige spreads the big names out (Michigan, Ohio State and Notre Dame each lead a different division) while keeping divisions close on the map; the rival game keeps the big rivalries on the schedule." : c.draw === "geo" ? "Geography only: the tightest divisions on the map." : "Rivals together puts the fiercest rivalries in the same division (Michigan-Ohio State, Texas-Oklahoma, Alabama-Auburn), then keeps divisions tight on the map."} Picking one redraws every division; swap or move teams on the <a href="#${NV.id}/divisions">Divisions</a> tab.</div></div>
       <div class="opt"><span class="lab">Games per team</span>${nSeg("games", { 11: "11", 12: "12", 13: "13" }, c.games)}
-        ${c.games >= 12 ? `<span class="lab" style="margin-top:10px">${c.games === 13 ? "12th game" : "Last game"}</span>${nSeg("x", NV.K === 2 ? { ...NX, g6: "Non-league game" } : NX, c.x)}` : ""}
-        <div class="hint">${c.games === 11 ? "Division, same-place and cross-division games only." : c.games === 13 ? "The 13th is a home game against a nearby Group of Six school." : ""}</div></div>
+        ${c.games >= 12 ? `<span class="lab" style="margin-top:10px">${c.games === 13 ? "12th game" : "Last game"}</span>${nSeg("x", NV.K === 2 ? { ...NXS, g6: "Non-league" } : NXS, c.x)}` : ""}
+        <div class="hint">${c.games === 11 ? "Division, same-place and cross-division games only." : `${c.x === "partner" ? "Each team's fiercest rival it doesn't already play." : c.x === "place" ? "A team that finished in the same place in another conference." : NV.K === 2 ? "A home game against a nearby school outside the league." : "A home game against a nearby Group of Six school."}${c.games === 13 ? ` The 13th is a home game against a nearby ${NV.K === 2 ? "school outside the league" : "Group of Six school"}.` : ""}`}</div></div>
       <div class="opt"><span class="lab">Playoff teams</span>${nSeg("pp", NV.play, c.pp)}
         <div class="hint">${c.pp} per conference.</div>
         <span class="lab" style="margin-top:10px">Seeding</span>${nSeg("seeding", { div: "Division winners first", record: "By record" }, c.seeding)}
@@ -2753,9 +2758,19 @@ function nSeason() {
   $("#main").innerHTML = `${nControls()}<div class="actions">${btns}</div><h2>Week ${wk + 1} <span class="muted small">${nDate(wk, true)}${wk === S.last ? " · Rivalry week" : ""}</span></h2><div class="games">${L.map(x => card(x.a, x.b, x.sa, x.sb, nType(x.g), `at ${TEAM[x.a].name}`)).join("")}</div>`;
 }
 function nStandings() {
-  const c = nstate.cfg, sim = nstate.sim;
+  const c = nstate.cfg, sim = nstate.sim, cv = nstate.sview === "conf";
+  const seg = `<div class="actions"><div class="seg" role="group">${[["div", "By division"], ["conf", "By conference"]].map(([k, l]) => `<button data-nsview="${k}" aria-pressed="${(nstate.sview || "div") === k}">${l}</button>`).join("")}</div></div>`;
+  if (cv) {   // seeds in order, then everyone else by the same tiebreakers; a line marks the playoff cut
+    const crow = (t, i, cut) => `<tr class="click" data-nteam="${t}"${cut ? ' style="border-top:2px solid var(--ink, #333)"' : ""}><td class="n">${i + 1}</td><td>${tn(t)}${sim.divWin.has(t) ? ' <span class="chip">Div</span>' : ""}</td><td class="small">${esc(nDivOf(t).n)}</td><td class="n">${sim.rec[t].w}-${sim.rec[t].l}</td><td class="n">${sim.drec[t].w}-${sim.drec[t].l}</td><td class="n">${sim.crec[t].w}-${sim.crec[t].l}</td><td class="n">${sim.seeds.includes(t) ? sim.sd[t] : ""}</td></tr>`;
+    $("#main").innerHTML = `${nControls()}${seg}<p class="muted small">Each conference from top to bottom: its ${c.pp} playoff seeds${c.seeding === "div" ? " (division winners first)" : ""}, then everyone else by record and the NFL tiebreakers. The line is the playoff cut. Tap a team for its schedule.</p>
+      <div class="ncs">${c.confs.map((cf, ci) => {
+        const L = sim.order.filter(t => nstate.sch.info[t].ci === ci), seeded = L.filter(t => sim.seeds.includes(t)).sort((a, b) => sim.sd[a] - sim.sd[b]), rest = L.filter(t => !sim.seeds.includes(t)), all = seeded.concat(rest);
+        return `<section class="card" style="border-top:4px solid ${MCOL[ci]}"><h2>${esc(cf.n)}</h2><div class="tw"><table><thead><tr><th class="n">#</th><th>Team</th><th>Division</th><th class="n">W-L</th><th class="n">Div</th><th class="n">Conf</th><th class="n">Seed</th></tr></thead><tbody>${all.map((t, i) => crow(t, i, i === seeded.length && i > 0)).join("")}</tbody></table></div></section>`;
+      }).join("")}</div>`;
+    return;
+  }
   const row = t => `<tr class="click" data-nteam="${t}"><td>${tn(t)}</td><td class="n">${sim.rec[t].w}-${sim.rec[t].l}</td><td class="n">${sim.drec[t].w}-${sim.drec[t].l}</td><td class="n">${sim.crec[t].w}-${sim.crec[t].l}</td><td class="n">${sim.seeds.includes(t) ? sim.sd[t] : ""}</td></tr>`;
-  $("#main").innerHTML = `${nControls()}<p class="muted small">Ties break like the NFL: head-to-head, then division record, conference record, then rating. Tap a team for its schedule.</p>` + c.confs.map((cf, ci) => `<section class="card" style="margin-bottom:14px;border-top:4px solid ${MCOL[ci]}"><h2>${esc(cf.n)}</h2>
+  $("#main").innerHTML = `${nControls()}${seg}<p class="muted small">Ties break like the NFL: head-to-head, then division record, conference record, then rating. Tap a team for its schedule.</p>` + c.confs.map((cf, ci) => `<section class="card" style="margin-bottom:14px;border-top:4px solid ${MCOL[ci]}"><h2>${esc(cf.n)}</h2>
     <div class="nst">${cf.divs.map((d, di) => `<div><h3 style="margin:8px 0 4px">${esc(d.n)}</h3><div class="tw"><table><thead><tr><th>Team</th><th class="n">W-L</th><th class="n">Div</th><th class="n">Conf</th><th class="n">Seed</th></tr></thead><tbody>${sim.stand[ci][di].map(row).join("")}</tbody></table></div></div>`).join("")}</div></section>`).join("");
 }
 function nBracket() {
@@ -2787,7 +2802,8 @@ function nSchedView() {
       <section class="card"><h2>Season</h2><div class="tw"><table><thead><tr><th class="n">Wk</th><th>Date</th><th>Opponent</th><th>Type</th><th>Result</th><th class="n">Record</th></tr></thead><tbody>${rows.join("")}</tbody></table></div></section></div>`;
 }
 document.addEventListener("click", e => {
-  const t = e.target.closest("[data-ntab],[data-nact],[data-nset],[data-nwk],[data-nid],[data-nteam],[data-nmove]"); if (!t) return;
+  const t = e.target.closest("[data-ntab],[data-nact],[data-nset],[data-nwk],[data-nid],[data-nteam],[data-nmove],[data-nsview]"); if (!t) return;
+  if (t.dataset.nsview) { nstate.sview = t.dataset.nsview; nStandings(); return; }
   if (t.dataset.ntab) { location.hash = `#${NV.id}/` + t.dataset.ntab; return; }
   const c = nstate.cfg;
   if (t.dataset.nwk != null) { nstate.week = +t.dataset.nwk; nSeason(); return; }
