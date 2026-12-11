@@ -857,6 +857,7 @@ const SCENARIOS = [
   { id: "worldcup", live: true, title: "CFB World Cup", tag: "Every four years", d: "The conferences are federations. Each draws its teams into qualifying groups and plays them out home and away over two years in international windows, with friendlies in between; the stronger the federation, the more places it gets. Every four years 48 teams meet: 12 groups of four, then a 32-team knockout." },
   { id: "swiss", live: true, title: "Swiss-System Season", tag: "No fixed schedule", d: "No conferences and no schedule set in advance: every Saturday teams play someone with the same record they haven't met, like the Champions League's league phase. After 12 rounds one table seeds a 24-team playoff." },
   { id: "pro", live: true, title: "Pro Contracts", tag: "Payrolls and free agency", d: "Programs run like pro franchises: 53-man rosters of players on contracts with years, salary and guaranteed money. Every offseason brings re-signings, cuts, a rookie draft and free agency. Hard cap, soft cap with a luxury tax, or no cap at all." },
+  { id: "farm", live: true, title: "NFL Farm System", tag: "Minor-league style", d: "Every NFL club partners with 2 or 3 big programs near it: Triple-A, Double-A, Single-A. Players belong to the NFL organization; the draft stocks the farm, camp sorts the levels, and injuries set off call-up chains all the way up." },
   { id: "pcsa2032", title: "2032 Under the PCSA", tag: "Projection", d: "If the Protect College Sports Act becomes law: 19-team caps, the $700 million rule and what the map looks like in 2032." },
 ];
 function viewHome() {
@@ -4735,6 +4736,316 @@ document.addEventListener("click", e => {
   if (act === "reset") { qstate.cfg = qNorm({}); qApply(false); }
 });
 document.addEventListener("change", e => { if (e.target.id === "qTeamPick" && qstate) { qstate.team = e.target.value; qTeamView(); } });
+// ====================== NFL Farm System: college programs as minor-league affiliates ======================
+// Like baseball's minor leagues: each NFL club partners with 2 or 3 big programs near it (Triple-A, Double-A, Single-A). Every
+// player belongs to an NFL organization: the draft and amateur signings stock the farm, spring training sorts each club's
+// players into levels, injuries open spots and set off call-up chains (Single-A to Double-A to Triple-A to the NFL), and
+// each level plays its own league and playoff. Over the years you see which programs send the most players up.
+const KKEY = "cfbiyki.farm.v1";
+const KDEF = { levels: 3, seasons: 10, injuries: "normal" };
+// name, conference-division, latitude, longitude, color
+const KNFL = [["Buffalo Bills", "AFC East", 42.774, -78.787, "00338d"], ["Miami Dolphins", "AFC East", 25.958, -80.239, "008e97"], ["New England Patriots", "AFC East", 42.091, -71.264, "002244"], ["New York Jets", "AFC East", 40.814, -74.074, "125740"],
+  ["Baltimore Ravens", "AFC North", 39.278, -76.623, "241773"], ["Cincinnati Bengals", "AFC North", 39.096, -84.516, "fb4f14"], ["Cleveland Browns", "AFC North", 41.506, -81.700, "311d00"], ["Pittsburgh Steelers", "AFC North", 40.447, -80.016, "ffb612"],
+  ["Houston Texans", "AFC South", 29.685, -95.411, "03202f"], ["Indianapolis Colts", "AFC South", 39.760, -86.164, "002c5f"], ["Jacksonville Jaguars", "AFC South", 30.324, -81.637, "006778"], ["Tennessee Titans", "AFC South", 36.167, -86.771, "4b92db"],
+  ["Denver Broncos", "AFC West", 39.744, -105.020, "fb4f14"], ["Kansas City Chiefs", "AFC West", 39.049, -94.484, "e31837"], ["Las Vegas Raiders", "AFC West", 36.091, -115.183, "000000"], ["Los Angeles Chargers", "AFC West", 33.954, -118.339, "0080c6"],
+  ["Dallas Cowboys", "NFC East", 32.747, -97.095, "041e42"], ["New York Giants", "NFC East", 40.814, -74.074, "0b2265"], ["Philadelphia Eagles", "NFC East", 39.901, -75.168, "004c54"], ["Washington Commanders", "NFC East", 38.908, -76.865, "5a1414"],
+  ["Chicago Bears", "NFC North", 41.862, -87.617, "0b162a"], ["Detroit Lions", "NFC North", 42.340, -83.046, "0076b6"], ["Green Bay Packers", "NFC North", 44.501, -88.062, "203731"], ["Minnesota Vikings", "NFC North", 44.974, -93.258, "4f2683"],
+  ["Atlanta Falcons", "NFC South", 33.755, -84.401, "a71930"], ["Carolina Panthers", "NFC South", 35.226, -80.853, "0085ca"], ["New Orleans Saints", "NFC South", 29.951, -90.081, "d3bc8d"], ["Tampa Bay Buccaneers", "NFC South", 27.976, -82.503, "d50a0a"],
+  ["Arizona Cardinals", "NFC West", 33.528, -112.263, "97233f"], ["Los Angeles Rams", "NFC West", 33.954, -118.339, "003594"], ["San Francisco 49ers", "NFC West", 37.403, -121.970, "aa0000"], ["Seattle Seahawks", "NFC West", 47.595, -122.332, "002244"]];
+const KN = Object.fromEntries(KNFL.map(x => [x[0], { name: x[0], div: x[1], conf: x[1].slice(0, 3), lat: x[2], lon: x[3], col: x[4] }]));
+const KIDS = KNFL.map(x => x[0]);
+const KLV = ["NFL", "Triple-A", "Double-A", "Single-A"], KLS = ["NFL", "AAA", "AA", "A"];
+const KMEAN = [74, 64, 58, 53];   // where each level's starters sit (overall)
+let kstate = null, KAFF = {};
+function kNorm(c) {
+  c = c && typeof c === "object" ? c : {};
+  for (const [k, v] of Object.entries(KDEF)) if (c[k] == null) c[k] = v;
+  if (![2, 3].includes(c.levels)) c.levels = 3;
+  if (![5, 10].includes(c.seasons)) c.seasons = 10;
+  if (!["light", "normal", "heavy"].includes(c.injuries)) c.injuries = "normal";
+  return c;
+}
+const kNm = o => `<span class="team"><span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:#${KN[o].col};flex:none"></span><span>${esc(o)}</span></span>`;
+const kShort = o => esc(o.split(" ").slice(-1)[0]);
+const kMi = (o, t) => miles(KN[o].lat, KN[o].lon, TEAM[t].lat, TEAM[t].lon);
+// the affiliations: in rounds, each club takes the biggest program near it that's still free (fan base and prestige against miles)
+function kAffil(levels) {
+  if (KAFF[levels]) return KAFF[levels];
+  const aff = {}, used = new Set(); KIDS.forEach(o => aff[o] = []);
+  for (let r = 0; r < levels; r++) {
+    const left = new Set(KIDS);
+    while (left.size) {
+      let best = null;
+      for (const o of left) for (const t of nAll()) { if (used.has(t)) continue; const s = 100 * nFanV(t) - kMi(o, t) / 8; if (!best || s > best.s) best = { o, t, s }; }
+      aff[best.o].push(best.t); used.add(best.t); left.delete(best.o);
+    }
+  }
+  return (KAFF[levels] = aff);
+}
+function kRun(c, seed) {
+  const R = rng(seed), aff = kAffil(c.levels), L = c.levels, P = [], ctx = { nid: 1 };
+  const injP = { light: 0.008, normal: 0.015, heavy: 0.025 }[c.injuries];
+  const orgOf = {}; KIDS.forEach(o => aff[o].forEach((t, i) => orgOf[t] = { o, lvl: i + 1 }));
+  const mk = (o, lvl, pos, age, ovr, pot) => { const p = { id: ctx.nid++, n: `${QFN[R() * QFN.length | 0]} ${QLN[R() * QLN.length | 0]}`, pos, age, ovr: Math.round(qCl(ovr, 30, 99)), pot: 0, o, lvl, inj: 0, path: [], debut: null, how: "" }; p.pot = Math.round(qCl(Math.max(pot, p.ovr), p.ovr, 99)); P.push(p); return p; };
+  let M = {};
+  const rebuild = () => { M = {}; P.forEach(p => { if (p.lvl >= 0) (M[p.o + "|" + p.lvl] = M[p.o + "|" + p.lvl] || []).push(p); }); };
+  const at = (o, lvl) => M[o + "|" + lvl] || [];
+  const setL = (p, lvl) => { const A = M[p.o + "|" + p.lvl]; if (A) { const i = A.indexOf(p); if (i >= 0) A.splice(i, 1); } p.lvl = lvl; if (lvl >= 0) (M[p.o + "|" + lvl] = M[p.o + "|" + lvl] || []).push(p); };
+  const team = (o, lvl) => lvl ? aff[o][lvl - 1] : o;
+  // starting organizations: the clubs a little apart, each affiliate's roster nudged by its program's strength
+  const base = {}; KIDS.forEach(o => base[o] = 3 * R.normal());
+  KIDS.forEach(o => { for (let lvl = 0; lvl <= L; lvl++) { const prog = lvl ? (TEAM[aff[o][lvl - 1]].elo - 1500) / 60 : 0;
+    for (const [pos, Q] of Object.entries(QP)) for (let i = 0; i < Q.car; i++) {
+      const age = lvl ? 19 + Math.floor(R() * 5) : 22 + Math.floor(R() * R() * 12), m = KMEAN[lvl] + base[o] * (lvl ? 0.5 : 1) + prog + (i < Q.st ? 2 : -5);
+      const p = mk(o, lvl, pos, age, m + 4 * R.normal(), m + 4 * R.normal() + (lvl ? Math.max(0, 26 - age) * (1 + 2 * R()) : 0)); p.how = lvl ? "On the farm" : "On the roster"; if (lvl) p.path.push(aff[o][lvl - 1]); else p.debut = 0;
+    } } });
+  const pow = (o, lvl) => qPower(at(o, lvl).filter(p => !p.inj));
+  const seasons = [];
+  for (let k = 0; k < c.seasons; k++) {
+    const y = 2027 + k, log = [], debuts = [], draft = [];
+    if (k > 0) {
+      const prevT = seasons[k - 1].nfl.table, order = prevT.slice().reverse();
+      // aging and development: young players grow toward their ceiling, faster when they're challenged at their level
+      P.forEach(p => { p.age++; p.inj = 0; const room = p.pot - p.ovr, ch = p.lvl >= 0 && p.lvl <= L && Math.abs(p.ovr - KMEAN[p.lvl]) <= 6 ? 1 : 0;
+        const d = p.age <= 22 ? room * (0.2 + 0.12 * R()) + ch : p.age <= 25 ? room * (0.12 + 0.12 * R()) + ch : p.age <= 28 ? -1 + R() * 2.5 : p.age <= 31 ? -3 + R() * 3 : -6 + R() * 4;
+        p.ovr = Math.round(qCl(p.ovr + d + R.normal(), 30, 99)); p.pot = Math.max(p.pot, p.ovr); });
+      // retirements and releases: old players, and minor leaguers who stall
+      for (let i = P.length - 1; i >= 0; i--) { const p = P[i]; if (p.age >= 35 || (p.age >= 31 && R() < 0.25) || (p.lvl > 0 && p.age >= 26 && p.ovr < KMEAN[1]) || (p.lvl > 0 && p.age >= 24 && p.pot < KMEAN[0] - 6 && R() < 0.5)) P.splice(i, 1); }
+      // the draft: 7 rounds, worst record first, college-age prospects; then each club signs 18-year-olds to fill its lowest level
+      let pick = 0;
+      for (let rd = 0; rd < 7; rd++) for (const o of order) { pick++; const age = 21 + (R() * 2 | 0), ov = 60 - rd * 1.2 + 5 * R.normal(), pos = (() => { let r = R() * 53; for (const [ps, Q] of Object.entries(QP)) { r -= Q.car; if (r < 0) return ps; } return "OL"; })();
+        const p = mk(o, -1, pos, age, ov, ov + 8 + 6 * R.normal() - rd); p.how = `Drafted, round ${rd + 1} (#${pick})`; if (rd < 2) draft.push({ pick, rd: rd + 1, o, n: p.n, pos, ovr: p.ovr, pot: p.pot, age }); }
+      KIDS.forEach(o => { for (let i = 0; i < 12; i++) { const pos = Object.keys(QP)[R() * 11 | 0], ov = KMEAN[L] - 6 + 5 * R.normal(); const p = mk(o, -1, pos, 18, ov, ov + 18 + 7 * R.normal()); p.how = "Signed out of high school"; } });
+    }
+    // spring training: each club sorts its players at every position into the NFL roster and the farm levels (the first year starts as built)
+    if (k > 0) KIDS.forEach(o => {
+      for (const [pos, Q] of Object.entries(QP)) {
+        const mine = P.filter(p => p.o === o && p.pos === pos).sort((a, b) => (b.ovr + (b.age <= 23 ? (b.pot - b.ovr) * 0.15 : 0)) - (a.ovr + (a.age <= 23 ? (a.pot - a.ovr) * 0.15 : 0)));
+        let i = 0;
+        for (let lvl = 0; lvl <= L; lvl++) for (let j = 0; j < Q.car; j++) {
+          let p = mine[i++];
+          if (!p) { const ov = KMEAN[lvl] - 4 + 4 * R.normal(); p = mk(o, lvl, pos, lvl ? 22 + (R() * 3 | 0) : 26 + (R() * 4 | 0), ov, ov + 2); p.how = "Free-agent signing"; }
+          const was = p.lvl; p.lvl = lvl;
+          if (lvl && p.path[p.path.length - 1] !== aff[o][lvl - 1]) p.path.push(aff[o][lvl - 1]);
+          if (lvl === 0 && p.debut == null) { p.debut = k; debuts.push({ id: p.id, n: p.n, pos: p.pos, age: p.age, o, from: p.path[p.path.length - 1] || null, when: "Opening day" }); }
+          if (k > 0 && was >= 0 && was !== lvl && (lvl === 0 || was === 0)) log.push({ wk: 0, o, n: p.n, pos, from: was, to: lvl, why: lvl < was ? "Made the team in camp" : "Sent down in camp" });
+        }
+        for (; i < mine.length; i++) { const p = mine[i]; const ix = P.indexOf(p); if (ix >= 0) P.splice(ix, 1); }   // released
+      }
+    });
+    rebuild();
+    // the season, week by week. NFL: 6 division games and 11 more paired by record; the farm levels play 12-game leagues.
+    const div = {}; KIDS.forEach(o => (div[KN[o].div] = div[KN[o].div] || []).push(o));
+    const st = {}; KIDS.forEach(o => st[o] = { w: 0, l: 0, pf: 0, pa: 0, h: 0, a: 0, opp: new Set(Object.values(div).find(d => d.includes(o)).filter(x => x !== o)), last: 0, dw: 0, dl: 0 });
+    const divRR = Object.values(div).map(d => lRR(d));
+    const divWeeks = [1, 4, 8, 11, 14, 16];
+    const lst = []; for (let lvl = 1; lvl <= L; lvl++) { const ids = KIDS.map(o => aff[o][lvl - 1]), s2 = {}; ids.forEach(t => s2[t] = { w: 0, l: 0, pf: 0, pa: 0, h: 0, a: 0, opp: new Set(), last: 0 }); lst.push({ lvl, ids, st: s2, games: [] }); }
+    const ngames = [], kick = Date.UTC(y, 8, 7 + ((7 - new Date(Date.UTC(y, 8, 7)).getUTCDay()) % 7));   // NFL Sundays from early September
+    for (let w = 0; w < 17; w++) {
+      const date = kick + w * 7 * DAY;
+      // injuries, then the call-up chain
+      P.forEach(p => { if (p.inj > 0) p.inj--; else if (p.lvl >= 0 && R() < injP) { p.inj = 1 + Math.floor(-Math.log(R()) * 2.5); } });
+      KIDS.forEach(o => {
+        for (const [pos, Q] of Object.entries(QP)) for (let lvl = 0; lvl < L; lvl++) {
+          const healthy = at(o, lvl).filter(p => p.pos === pos && !p.inj);
+          if (healthy.length >= Q.st) continue;
+          const hurt = at(o, lvl).filter(p => p.pos === pos && p.inj >= 3).sort((a, b) => b.inj - a.inj)[0];
+          const up = at(o, lvl + 1).filter(p => p.pos === pos && !p.inj).sort((a, b) => b.ovr - a.ovr)[0];
+          if (!up) continue;
+          if (hurt) { setL(hurt, lvl + 1); hurt.rehab = true; }   // a long injury goes on the list and frees the spot
+          setL(up, lvl);
+          if (lvl && up.path[up.path.length - 1] !== aff[o][lvl - 1]) up.path.push(aff[o][lvl - 1]);
+          const from = up.path[up.path.length - 1];
+          if (lvl === 0 && up.debut == null) { up.debut = k; debuts.push({ id: up.id, n: up.n, pos, age: up.age, o, from, when: `Week ${w + 1}` }); }
+          log.push({ wk: w + 1, o, n: up.n, pos, from: lvl + 1, to: lvl, why: hurt ? `${hurt.n} hurt (${hurt.inj} weeks)` : "Injuries at the position" });
+          // the level he left backfills from below, the lowest level signs a free agent
+          let gap = lvl + 1;
+          while (gap <= L) {
+            const nx = gap < L ? at(o, gap + 1).filter(p => p.pos === pos && !p.inj).sort((a, b) => b.ovr - a.ovr)[0] : null;
+            if (nx) { setL(nx, gap); if (nx.path[nx.path.length - 1] !== aff[o][gap - 1]) nx.path.push(aff[o][gap - 1]); gap++; }
+            else { const ov = KMEAN[gap] - 6 + 4 * R.normal(), p = mk(o, -1, pos, 22, ov, ov + 3); setL(p, gap); p.how = "Signed mid-season"; p.path.push(aff[o][gap - 1]); break; }
+          }
+        }
+        // players back from injury: the club sends down whoever has the worst rating at a full position
+        for (let lvl = 0; lvl < L; lvl++) for (const [pos, Q] of Object.entries(QP)) {
+          const back = at(o, lvl + 1).filter(p => p.rehab && !p.inj && p.pos === pos);
+          back.forEach(b => { b.rehab = false; const here = at(o, lvl).filter(p => p.pos === pos);
+            if (here.length >= Q.car) { const dn = here.slice().sort((a, b2) => a.ovr - b2.ovr)[0]; if (dn.ovr < b.ovr) { setL(dn, lvl + 1); setL(b, lvl); if (lvl + 1 <= L && dn.path[dn.path.length - 1] !== aff[o][lvl]) dn.path.push(aff[o][lvl]); log.push({ wk: w + 1, o, n: dn.n, pos, from: lvl, to: lvl + 1, why: `${b.n} back from injury` }); } }
+            else setL(b, lvl); });
+        }
+      });
+      // NFL games
+      const elo = {}, pw = KIDS.map(o => pow(o, 0)), mu = pw.reduce((a, b) => a + b, 0) / 32, sd = Math.sqrt(pw.reduce((a, b) => a + (b - mu) ** 2, 0) / 32) || 1;
+      KIDS.forEach((o, i) => elo[o] = 1500 + (pw[i] - mu) / sd * 110);
+      let pairs;
+      const di = divWeeks.indexOf(w);
+      if (di >= 0) pairs = divRR.flatMap(F => F.filter(x => x.wk === di).map(x => [x.h, x.v]));
+      else pairs = zPair(R, KIDS, st, elo, { pairing: "dutch" });
+      pairs.forEach(([h, v]) => { const g = gGame(R, elo, h, v, 1), ga = { w: w + 1, date, h, v, hs: g.sa, vs: g.sb, win: g.w, div: di >= 0 }; ngames.push(ga);
+        st[h].h++; st[v].a++; st[h].last = 1; st[v].last = -1; st[h].opp.add(v); st[v].opp.add(h); st[h].pf += g.sa; st[h].pa += g.sb; st[v].pf += g.sb; st[v].pa += g.sa;
+        st[g.w].w++; st[g.l].l++; if (di >= 0) { st[g.w].dw++; st[g.l].dl++; } });
+      // farm games: 12 Saturdays, regional pairing by record
+      if (w < 12) lst.forEach(lg => {
+        const e2 = {}, pv = KIDS.map(o => pow(o, lg.lvl)), m2 = pv.reduce((a, b) => a + b, 0) / 32, s2 = Math.sqrt(pv.reduce((a, b) => a + (b - m2) ** 2, 0) / 32) || 1;
+        KIDS.forEach((o, i) => e2[aff[o][lg.lvl - 1]] = 1500 + (pv[i] - m2) / s2 * 110);
+        zPair(R, lg.ids, lg.st, e2, { pairing: "travel" }).forEach(([h, v]) => { const g = gGame(R, e2, h, v, 1), S = lg.st; lg.games.push({ w: w + 1, date: date - DAY, h, v, hs: g.sa, vs: g.sb, win: g.w });
+          S[h].h++; S[v].a++; S[h].last = 1; S[v].last = -1; S[h].opp.add(v); S[v].opp.add(h); S[h].pf += g.sa; S[h].pa += g.sb; S[v].pf += g.sb; S[v].pa += g.sa; S[g.w].w++; S[g.l].l++; });
+        lg.elo = e2;
+      });
+    }
+    // farm playoffs: the top 8 of each level, campus games
+    lst.forEach(lg => { lg.table = zTable(lg.ids, lg.st, lg.elo); const seeds = lg.table.slice(0, 8), sd2 = {}; seeds.forEach((t, i) => sd2[t] = i + 1); lg.sd = sd2;
+      const d0 = kick + 12 * 7 * DAY - DAY; lg.br = gBracket(R, lg.elo, seeds, [{ name: "Quarterfinals", campus: true, date: d0 }, { name: "Semifinals", campus: true, date: d0 + 7 * DAY }, { name: "Final", campus: true, date: d0 + 14 * DAY }], (a, b) => sd2[a] < sd2[b], () => ""); lg.champ = lg.br.champ; });
+    // NFL standings and playoff: division winners seeded 1-4, three wild cards, the 1 seed waits
+    const pct = o => st[o].w / (st[o].w + st[o].l), cmp = (a, b) => pct(b) - pct(a) || (st[b].dw - st[b].dl) - (st[a].dw - st[a].dl) || (st[b].pf - st[b].pa) - (st[a].pf - st[a].pa);
+    const table = KIDS.slice().sort(cmp), elo = {}; { const pw = KIDS.map(o => pow(o, 0)), mu = pw.reduce((a, b) => a + b, 0) / 32, sd = Math.sqrt(pw.reduce((a, b) => a + (b - mu) ** 2, 0) / 32) || 1; KIDS.forEach((o, i) => elo[o] = 1500 + (pw[i] - mu) / sd * 110); }
+    const seeds = {}, po = [], fin = {}; KIDS.forEach(o => fin[o] = 0);
+    const d1 = kick + 18 * 7 * DAY - DAY;
+    const play = (h, v, round, date, neutral) => { const g = gGame(R, elo, h, v, neutral ? 0 : 1), x = { round, date, h, v, hs: g.sa, vs: g.sb, win: g.w, n: !!neutral }; po.push(x); return x; };
+    const champs = ["AFC", "NFC"].map(cf => {
+      const dw = Object.keys(div).filter(d => d.startsWith(cf)).map(d => div[d].slice().sort(cmp)[0]).sort(cmp), wc = KIDS.filter(o => KN[o].conf === cf && !dw.includes(o)).sort(cmp).slice(0, 3), S = dw.concat(wc);
+      S.forEach((o, i) => { seeds[o] = i + 1; fin[o] = 1; });
+      let alive = [S[0]].concat([[1, 6], [2, 5], [3, 4]].map(([a, b]) => play(S[a], S[b], `${cf} Wild Card`, d1).win));
+      alive.slice(1).forEach(o => fin[o] = 2); fin[S[0]] = 2;
+      alive.sort((a, b) => seeds[a] - seeds[b]);
+      const dv = [play(alive[0], alive[3], `${cf} Divisional`, d1 + 7 * DAY), play(alive[1], alive[2], `${cf} Divisional`, d1 + 7 * DAY)].map(g => g.win).sort((a, b) => seeds[a] - seeds[b]);
+      dv.forEach(o => fin[o] = 3);
+      const cc = play(dv[0], dv[1], `${cf} Championship`, d1 + 14 * DAY).win; fin[cc] = 4; return cc;
+    });
+    const sb = play(champs[0], champs[1], "Super Bowl", d1 + 28 * DAY, true); fin[sb.win] = 5;
+    // the snapshot: every club's levels as the season ended
+    const snap = P.filter(p => p.lvl >= 0).map(p => ({ id: p.id, n: p.n, pos: p.pos, age: p.age, ovr: p.ovr, pot: p.pot, o: p.o, lvl: p.lvl, path: p.path.slice(), how: p.how, debut: p.debut }));
+    seasons.push({ year: y, nfl: { st, table, seeds, po, sb, champ: sb.win, fin, games: ngames }, farm: lst, log, debuts, draft, snap });
+  }
+  return { seed, seasons, aff };
+}
+// ---------- NFL Farm System: state and views ----------
+function kInit() {
+  if (kstate) return;
+  let cfg; try { cfg = JSON.parse(localStorage.getItem(KKEY)); } catch (e) { cfg = null; }
+  cfg = kNorm(cfg); kstate = { cfg, tab: "overview", yr: 0, lvl: 1, org: "Detroit Lions", run: kRun(cfg, 2027) };
+}
+function kApply(keepSeed = true) {
+  kstate.cfg = kNorm(kstate.cfg);
+  try { localStorage.setItem(KKEY, JSON.stringify(kstate.cfg)); } catch (e) { /* private window */ }
+  kstate.run = kRun(kstate.cfg, keepSeed ? kstate.run.seed : 2027); kstate.yr = Math.min(kstate.yr, kstate.cfg.seasons - 1); kstate.lvl = Math.min(kstate.lvl, kstate.cfg.levels);
+  viewFarm();
+}
+const KTABS = [["overview", "Overview"], ["affiliates", "Affiliates"], ["nfl", "NFL"], ["farm", "Farm leagues"], ["org", "Organizations"], ["prospects", "Prospects"], ["pipeline", "Pipeline"]];
+function viewFarm(tab) {
+  kInit(); kstate.tab = tab || kstate.tab;
+  const c = kstate.cfg, run = kstate.run;
+  $("#rail").hidden = false;
+  $("#tabs").innerHTML = KTABS.map(([k, l]) => `<button role="tab" aria-selected="${k === kstate.tab}" data-ktab="${k}">${l}</button>`).join("");
+  $("#sub").textContent = `NFL Farm System: each of the 32 NFL clubs partners with ${c.levels} nearby programs (${KLV.slice(1, c.levels + 1).join(", ")}). ${c.seasons} seasons from ${run.seasons[0].year}.`;
+  $("#tally").innerHTML = `<div><b>32</b><span>NFL clubs</span></div><div><b>${32 * c.levels}</b><span>Affiliates</span></div><div><b>${(32 * 53 * (c.levels + 1)).toLocaleString()}</b><span>Players</span></div><div><b>${c.seasons}</b><span>Seasons</span></div>`;
+  ({ overview: kOverview, affiliates: kAffView, nfl: kNflView, farm: kFarmView, org: kOrgView, prospects: kProsView, pipeline: kPipeView })[kstate.tab]();
+}
+const kSeg = (name, opts, cur) => `<div class="seg" role="group">${opts.map(([k, l]) => `<button data-kset="${name}" data-kval="${k}" aria-pressed="${k === String(cur)}">${esc(l)}</button>`).join("")}</div>`;
+const kControls = () => `<div class="actions"><button class="btn" data-kact="sim">Simulate a new history</button>
+  <label class="small muted">Seed <input id="kSeed" type="number" value="${kstate.run.seed}" style="width:110px"></label><button class="btn ghost" data-kact="seed">Replay seed</button></div>`;
+const kYears = () => bPills("kyr", kstate.run.seasons.map(s => String(s.year)), kstate.yr);
+const kOrgOf = t => { const a = kstate.run.aff; for (const o of KIDS) { const i = a[o].indexOf(t); if (i >= 0) return { o, lvl: i + 1 }; } return null; };
+const kScore = (g, me) => me === g.h ? `${g.hs}-${g.vs}` : `${g.vs}-${g.hs}`;
+function kOverview() {
+  const c = kstate.cfg, run = kstate.run;
+  const rows = run.seasons.map((s, i) => { const S = s.nfl.sb, lo = S.win === S.h ? S.v : S.h;
+    return `<tr class="click" data-kyr="${i}" data-kgo="nfl"><td class="n">${s.year}</td><td>${kNm(s.nfl.champ)}<div class="small muted">beat ${kShort(lo)} ${kScore(S, S.win)}</div></td>${s.farm.map(lg => `<td>${tn(lg.champ)}<div class="small muted">${kShort(kOrgOf(lg.champ).o)}</div></td>`).join("")}<td class="n">${s.log.filter(x => x.wk && x.to === 0).length}</td></tr>`; }).join("");
+  const sbs = {}; run.seasons.forEach(s => sbs[s.nfl.champ] = (sbs[s.nfl.champ] || 0) + 1);
+  $("#main").innerHTML = `
+  <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes replay the whole history. <button class="linkbtn" data-kact="reset">Reset to defaults</button></span></div>
+    <div class="opts">
+      <div class="opt"><span class="lab">Affiliates per club</span>${kSeg("levels", [["3", "3: AAA, AA, A"], ["2", "2: AAA, AA"]], c.levels)}
+        <div class="hint">${32 * c.levels} of the 138 programs become farm teams; the rest stay out.</div></div>
+      <div class="opt"><span class="lab">Injuries</span>${kSeg("injuries", [["light", "Light"], ["normal", "Normal"], ["heavy", "Heavy"]], c.injuries)}
+        <div class="hint">How often players get hurt. Every injury that leaves a hole sets off a call-up chain.</div></div>
+      <div class="opt"><span class="lab">Seasons</span>${kSeg("seasons", [["5", "5"], ["10", "10"]], c.seasons)}
+        <div class="hint">Prospects age and develop; the ones who make it debut in the NFL.</div></div>
+    </div></section>
+  ${kControls()}
+  <div>
+    <section class="card wct"><h2>Champions</h2><div class="tw"><table><thead><tr><th class="n">Year</th><th>Super Bowl</th>${KLV.slice(1, c.levels + 1).map(l => `<th>${l}</th>`).join("")}<th class="n">Call-ups</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="small muted">Farm champions with the NFL club they belong to. Call-ups = in-season promotions to the NFL. Most Super Bowls: ${Object.entries(sbs).sort((a, b) => b[1] - a[1]).map(([o, n]) => `${kShort(o)} ${n}`).join(", ")}.</p></section>
+    <section class="card"><h2>How it works</h2>
+      <p class="small">Like baseball's minor leagues. Each NFL club partners with the ${c.levels} biggest programs near it that are still free, picked in rounds: the first pick is its Triple-A team, the second Double-A${c.levels === 3 ? ", the third Single-A" : ""}. Every player in the system belongs to an NFL organization: the college program is where he plays, not who he plays for.</p>
+      <p class="small">Each spring the NFL draft (7 rounds, worst record first) and 12 high-school signings per club stock the farm. In camp every club ranks its players at each position: the best make the 53-man NFL roster, the next 53 go to Triple-A, and so on down; anyone left over is released. Young players with high ceilings get a little extra credit.</p>
+      <p class="small">During the season, when a level runs out of healthy starters at a position, the club calls up the best healthy player from the level below, and that level backfills from below it (the bottom level signs a free agent). Long injuries go on the list; when the player is healed he's activated and the worst player at his spot is sent down.</p>
+      <p class="small">The NFL plays 17 games (6 in the division, 11 paired by record) and a 14-team playoff. Each farm level is its own 32-team league: 12 Saturdays against nearby teams with the same record, then an 8-team playoff. Team strength comes from the healthy roster every week, so injuries and call-ups matter.</p></section>
+  </div>`;
+}
+function kAffView() {
+  const c = kstate.cfg, run = kstate.run, a = run.aff, s = run.seasons[kstate.yr];
+  const farmRank = {}; KIDS.map(o => [o, s.snap.filter(p => p.o === o && p.lvl > 0 && p.age <= 24).map(p => p.pot).sort((x, y) => y - x).slice(0, 15).reduce((x, y) => x + y, 0)]).sort((x, y) => y[1] - x[1]).forEach(([o], i) => farmRank[o] = i + 1);
+  const rows = Object.keys(KN).sort().map(o => `<tr class="click" data-korg="${o}"><td>${kNm(o)}</td>${a[o].map(t => `<td class="nw">${tn(t)} <span class="small muted">${Math.round(kMi(o, t))} mi</span></td>`).join("")}<td class="n">${farmRank[o]}</td></tr>`).join("");
+  const out = nAll().filter(t => !kOrgOf(t)).sort((x, y) => nFanV(y) - nFanV(x));
+  $("#main").innerHTML = `${kControls()}${kYears()}<p class="muted small">Picked in rounds: each club takes the biggest free program near it (fan base and prestige against distance). Farm rank = the top 15 prospects' ceilings in ${s.year}. Tap a club for its organization.</p>
+    <section class="card wct"><div class="tw"><table><thead><tr><th>NFL club</th>${KLV.slice(1, c.levels + 1).map(l => `<th>${l}</th>`).join("")}<th class="n">Farm rank</th></tr></thead><tbody>${rows}</tbody></table></div></section>
+    <section class="card"><h3>Not affiliated (${out.length})</h3><p class="small">${out.map(t => esc(TEAM[t].name)).join(", ")}</p></section>`;
+}
+function kNflView() {
+  const run = kstate.run, s = run.seasons[kstate.yr], N = s.nfl, st = N.st;
+  const divs = {}; KIDS.forEach(o => (divs[KN[o].div] = divs[KN[o].div] || []).push(o));
+  const cards = Object.keys(divs).sort().map(d => `<section class="card wct"><h3>${d}</h3><div class="tw"><table><thead><tr><th>Team</th><th class="n">W-L</th><th class="n">Div</th><th class="n">PD</th><th class="n">Seed</th></tr></thead><tbody>${divs[d].sort((a, b) => N.table.indexOf(a) - N.table.indexOf(b)).map(o => `<tr class="click" data-korg="${o}"><td>${kNm(o)}</td><td class="n"><b>${st[o].w}-${st[o].l}</b></td><td class="n">${st[o].dw}-${st[o].dl}</td><td class="n">${st[o].pf - st[o].pa > 0 ? "+" : ""}${st[o].pf - st[o].pa}</td><td class="n">${N.seeds[o] || ""}</td></tr>`).join("")}</tbody></table></div></section>`).join("");
+  const pg = N.po.map(g => `<tr><td class="small">${esc(g.round)}</td><td class="small nw">${fmtDate(g.date)}</td><td>${kNm(g.v)}</td><td class="n ${g.win === g.v ? "W" : ""}">${g.vs}</td><td class="small muted">${g.n ? "vs" : "@"}</td><td class="n ${g.win === g.h ? "W" : ""}">${g.hs}</td><td>${kNm(g.h)}</td></tr>`).join("");
+  $("#main").innerHTML = `${kControls()}${kYears()}<section class="card"><h2>${s.year} playoff</h2><p class="small"><span class="ncn">Super Bowl champion: ${kNm(N.champ)}</span></p><div class="tw"><table><tbody>${pg}</tbody></table></div></section>
+    <h2>${s.year} standings</h2><div class="ncs">${cards}</div>`;
+}
+function kFarmView() {
+  const c = kstate.cfg, run = kstate.run, s = run.seasons[kstate.yr], lv = Math.min(kstate.lvl, c.levels), lg = s.farm[lv - 1];
+  const rows = lg.table.map((t, i) => { const x = lg.st[t], og = kOrgOf(t); return `<tr class="click" data-korg="${og.o}"${i === 8 ? ' style="border-top:2px solid #333"' : ""}><td class="n">${i + 1}</td><td>${tn(t)}</td><td>${kNm(og.o)}</td><td class="n"><b>${x.w}-${x.l}</b></td><td class="n">${x.buch}</td><td class="n">${x.pf - x.pa > 0 ? "+" : ""}${x.pf - x.pa}</td></tr>`; }).join("");
+  const G = lg.br.games, node = (ri, pos) => { const g = G.find(x => x.ri === ri && x.pos === pos); if (!g) return null; return { i: ri, rows: [g.a, g.b].map(t => ({ t, seed: lg.sd[t], sc: t === g.a ? g.sa : g.sb, win: g.w === t })), note: `${g.round} · ${fmtDate(g.date)} · at ${esc(TEAM[g.host].name)}`, kids: ri ? [node(ri - 1, 2 * pos), node(ri - 1, 2 * pos + 1)] : [] }; };
+  $("#main").innerHTML = `${kControls()}${kYears()}${bPills("klvl", KLV.slice(1, c.levels + 1), lv - 1)}
+    <div class="grid2"><section class="card wct"><h2>${s.year} ${KLV[lv]}</h2><p class="small muted">32 farm teams, 12 Saturdays against nearby teams with the same record; wins, then opponents' wins, then margin. The top 8 make the playoff.</p>
+      <div class="tw"><table><thead><tr><th class="n">#</th><th>Farm team</th><th>Parent club</th><th class="n">W-L</th><th class="n">Opp W</th><th class="n">PD</th></tr></thead><tbody>${rows}</tbody></table></div></section>
+      <section class="card"><h2>Playoff</h2><p class="small"><span class="ncn">Champion: ${tn(lg.champ)}</span> <span class="muted">(${esc(kOrgOf(lg.champ).o)})</span></p><div class="bk">${bTree(node(2, 0), 200)}</div></section></div>`;
+}
+function kOrgView() {
+  const c = kstate.cfg, run = kstate.run, s = run.seasons[kstate.yr], o = kstate.org, a = run.aff[o], x = s.nfl.st[o];
+  const lvCard = lvl => { const L = s.snap.filter(p => p.o === o && p.lvl === lvl), order = Object.keys(QP);
+    const show = lvl === 0 ? L.slice().sort((p, q) => order.indexOf(p.pos) - order.indexOf(q.pos) || q.ovr - p.ovr).filter((p, i, A) => A.filter(z => z.pos === p.pos).indexOf(p) < QP[p.pos].st) : L.slice().sort((p, q) => (q.pot * 0.7 + q.ovr * 0.3) - (p.pot * 0.7 + p.ovr * 0.3)).slice(0, 12);
+    const lg = lvl ? s.farm[lvl - 1] : null, rec = lvl ? lg.st[a[lvl - 1]] : x;
+    return `<section class="card wct"><h3>${KLV[lvl]}: ${lvl ? tn(a[lvl - 1]) : kNm(o)} <span class="small muted">${rec.w}-${rec.l}</span></h3><p class="small muted">${lvl ? "Top 12 prospects by ceiling" : "Starters"} · average overall ${Math.round(L.reduce((t, p) => t + p.ovr, 0) / L.length)}</p>
+      <div class="tw"><table><thead><tr><th>Pos</th><th>Player</th><th class="n">Age</th><th class="n">Ovr</th><th class="n">Ceiling</th><th>Came up through</th></tr></thead><tbody>${show.map(p => `<tr><td>${p.pos}</td><td class="nw">${esc(p.n)}</td><td class="n">${p.age}</td><td class="n"><b>${p.ovr}</b></td><td class="n">${p.pot}</td><td class="small">${p.path.length ? p.path.map(t => esc(TEAM[t].name)).join(" → ") : esc(p.how)}</td></tr>`).join("")}</tbody></table></div></section>`; };
+  const moves = s.log.filter(m => m.o === o), deb = s.debuts.filter(d => d.o === o);
+  $("#main").innerHTML = `${kControls()}${kYears()}
+    <div class="actions"><select id="kOrgPick" aria-label="NFL club">${Object.keys(KN).sort().map(i => `<option value="${i}" ${i === o ? "selected" : ""}>${esc(i)}</option>`).join("")}</select></div>
+    <div class="grid2"><section class="card"><h2>${kNm(o)}</h2>
+      <table><tbody><tr><td>${s.year} season</td><td>${x.w}-${x.l}${s.nfl.seeds[o] ? `, seed ${s.nfl.seeds[o]}` : ""}${s.nfl.champ === o ? ", <b>Super Bowl champion</b>" : ""}</td></tr>
+      ${a.map((t, i) => `<tr><td>${KLV[i + 1]}</td><td><span class="ncn">${tn(t)}</span> <span class="small muted">${Math.round(kMi(o, t))} miles · ${s.farm[i].st[t].w}-${s.farm[i].st[t].l}${s.farm[i].champ === t ? " · champion" : ""}</span></td></tr>`).join("")}
+      <tr><td>NFL debuts</td><td>${deb.length}</td></tr><tr><td>Call-ups to the NFL</td><td>${moves.filter(m => m.wk && m.to === 0).length}</td></tr></tbody></table>
+      <h3>Debuts</h3><p class="small">${deb.length ? deb.map(d => `${esc(d.n)} (${d.pos}, ${d.age}) from ${d.from ? esc(TEAM[d.from].name) : "the draft"}, ${d.when.toLowerCase()}`).join("<br>") : "None this year."}</p></section>
+      <section class="card wct"><h2>Moves</h2><p class="small muted">Camp decisions, call-ups and send-downs between levels.</p><div class="tw"><table><thead><tr><th>When</th><th>Player</th><th>Move</th><th>Why</th></tr></thead><tbody>${moves.length ? moves.map(m => `<tr><td class="small nw">${m.wk ? "Week " + m.wk : "Camp"}</td><td class="nw">${esc(m.n)} <span class="small muted">${m.pos}</span></td><td class="small nw">${KLS[m.from]} → ${KLS[m.to]}</td><td class="small">${esc(m.why)}</td></tr>`).join("") : '<tr><td colspan="4" class="muted small">None</td></tr>'}</tbody></table></div></section></div>
+    <div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(min(560px,100%),1fr))">${[0, ...a.map((_, i) => i + 1)].map(lvCard).join("")}</div>`;
+}
+function kProsView() {
+  const run = kstate.run, s = run.seasons[kstate.yr];
+  const L = s.snap.filter(p => p.lvl > 0 && p.age <= 24).sort((p, q) => (q.pot * 0.7 + q.ovr * 0.3) - (p.pot * 0.7 + p.ovr * 0.3)).slice(0, 100);
+  $("#main").innerHTML = `${kControls()}${kYears()}<p class="muted small">The best 100 prospects in the farm systems at the end of ${s.year} (age 24 or younger, not in the NFL), ranked mostly by ceiling. Tap a row for the organization.</p>
+    <section class="card wct"><div class="tw"><table><thead><tr><th class="n">#</th><th>Player</th><th class="n">Age</th><th class="n">Ovr</th><th class="n">Ceiling</th><th>Level</th><th>Plays for</th><th>Organization</th></tr></thead><tbody>${L.map((p, i) => `<tr class="click" data-korg="${p.o}"><td class="n">${i + 1}</td><td class="nw">${esc(p.n)} <span class="small muted">${p.pos}</span></td><td class="n">${p.age}</td><td class="n">${p.ovr}</td><td class="n"><b>${p.pot}</b></td><td>${KLS[p.lvl]}</td><td>${tn(run.aff[p.o][p.lvl - 1])}</td><td>${kNm(p.o)}</td></tr>`).join("")}</tbody></table></div></section>`;
+}
+function kPipeView() {
+  const run = kstate.run, cnt = {}, last = run.seasons[run.seasons.length - 1];
+  run.seasons.forEach((s, k) => s.debuts.forEach(d => { if (k === 0 && d.when === "Opening day") return; if (d.from) cnt[d.from] = (cnt[d.from] || 0) + 1; }));
+  const ids = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]);
+  const onNfl = {}; last.snap.filter(p => p.lvl === 0).forEach(p => p.path.forEach(t => onNfl[t] = (onNfl[t] || 0) + 1));
+  $("#main").innerHTML = `${kControls()}<div class="grid2"><section class="card wct"><h2>Which programs send players up</h2><p class="small muted">NFL debuts after ${run.seasons[0].year}'s opening day, credited to the farm team each player last played for. Alumni = players on NFL rosters at the end of ${last.year} who played there at any level.</p>
+    <div class="tw"><table><thead><tr><th class="n">#</th><th>Program</th><th>Level</th><th>Club</th><th class="n">Debuts</th><th class="n">Alumni</th></tr></thead><tbody>${ids.map((t, i) => { const og = kOrgOf(t); return `<tr class="click" data-korg="${og.o}"><td class="n">${i + 1}</td><td>${tn(t)}</td><td>${KLS[og.lvl]}</td><td>${kNm(og.o)}</td><td class="n"><b>${cnt[t]}</b></td><td class="n">${onNfl[t] || 0}</td></tr>`; }).join("")}</tbody></table></div></section>
+    <section class="card wct"><h2>Draft: first two rounds by year</h2>${run.seasons.slice(1).map(s => `<h3>${s.year}</h3><p class="small">${s.draft.slice(0, 10).map(d => `${d.pick}. ${esc(d.n)} (${d.pos}, ceiling ${d.pot}) to ${kShort(d.o)}`).join("<br>")}</p>`).join("") || '<p class="muted small">Only one season.</p>'}</section></div>`;
+}
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-ktab],[data-kact],[data-kset],[data-kyr],[data-klvl],[data-korg]"); if (!t || !kstate) return;
+  if (t.dataset.ktab) { location.hash = "#farm/" + t.dataset.ktab; return; }
+  if (t.dataset.kyr != null) { kstate.yr = +t.dataset.kyr; if (t.dataset.kgo) location.hash = "#farm/" + t.dataset.kgo; else viewFarm(); return; }
+  if (t.dataset.klvl != null) { kstate.lvl = +t.dataset.klvl + 1; viewFarm(); return; }
+  if (t.dataset.korg) { kstate.org = t.dataset.korg; location.hash = "#farm/org"; return; }
+  const c = kstate.cfg;
+  if (t.dataset.kset) { const k = t.dataset.kset, v = t.dataset.kval; c[k] = k === "injuries" ? v : +v; kApply(); return; }
+  const act = t.dataset.kact;
+  if (act === "sim") { kstate.run = kRun(c, (Math.random() * 1e9) | 0); viewFarm(); }
+  if (act === "seed") { const v = parseInt($("#kSeed").value, 10); if (Number.isFinite(v)) { kstate.run = kRun(c, v); viewFarm(); } }
+  if (act === "reset") { kstate.cfg = kNorm({}); kApply(false); }
+});
+document.addEventListener("change", e => { if (e.target.id === "kOrgPick" && kstate) { kstate.org = e.target.value; kOrgView(); } });
 function route() {
   const [page, tab] = location.hash.replace(/^#/, "").split("/");
   if (page === "independent") viewIndependent(TABS.some(t => t[0] === tab) ? tab : "overview");
@@ -4745,6 +5056,7 @@ function route() {
   else if (page === "worldcup") viewWC(WTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (page === "swiss") viewSwiss(ZTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (page === "pro") viewPro(QTABS.some(t => t[0] === tab) ? tab : "overview");
+  else if (page === "farm") viewFarm(KTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (MSCN[page]) { mScenario(page); viewMega(MTABS.some(t => t[0] === tab) ? tab : "overview"); }
   else viewHome();
   window.scrollTo(0, 0);
