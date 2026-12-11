@@ -98,7 +98,8 @@ select, input[type=number] { border: 1px solid var(--line); background: var(--su
 .ncs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 @media (max-width: 900px) { .ncs { grid-template-columns: 1fr; } }
 .ncs td, .ncs th { white-space: nowrap; }
-.ncs .chip { font-size: 10px; padding: 1px 5px; }
+.ncs .chip { font-size: 10px; padding: 1px 6px; margin: 0; }
+.ncn { display: inline-flex; align-items: center; gap: 8px; }
 .nst { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 18px; }
 @media (max-width: 1000px) { .nst { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .nst { grid-template-columns: 1fr; } }
@@ -2761,7 +2762,7 @@ function nStandings() {
   const c = nstate.cfg, sim = nstate.sim, cv = nstate.sview === "conf";
   const seg = `<div class="actions"><div class="seg" role="group">${[["div", "By division"], ["conf", "By conference"]].map(([k, l]) => `<button data-nsview="${k}" aria-pressed="${(nstate.sview || "div") === k}">${l}</button>`).join("")}</div></div>`;
   if (cv) {   // seeds in order, then everyone else by the same tiebreakers; a line marks the playoff cut
-    const crow = (t, i, cut) => `<tr class="click" data-nteam="${t}"${cut ? ' style="border-top:2px solid var(--ink, #333)"' : ""}><td class="n">${i + 1}</td><td>${tn(t)}${sim.divWin.has(t) ? ' <span class="chip">Div</span>' : ""}</td><td class="small">${esc(nDivOf(t).n)}</td><td class="n">${sim.rec[t].w}-${sim.rec[t].l}</td><td class="n">${sim.drec[t].w}-${sim.drec[t].l}</td><td class="n">${sim.crec[t].w}-${sim.crec[t].l}</td><td class="n">${sim.seeds.includes(t) ? sim.sd[t] : ""}</td></tr>`;
+    const crow = (t, i, cut) => `<tr class="click" data-nteam="${t}"${cut ? ' style="border-top:2px solid var(--ink, #333)"' : ""}><td class="n">${i + 1}</td><td><span class="ncn">${tn(t)}${sim.divWin.has(t) ? '<span class="chip">Div</span>' : ""}</span></td><td class="small">${esc(nDivOf(t).n)}</td><td class="n">${sim.rec[t].w}-${sim.rec[t].l}</td><td class="n">${sim.drec[t].w}-${sim.drec[t].l}</td><td class="n">${sim.crec[t].w}-${sim.crec[t].l}</td><td class="n">${sim.seeds.includes(t) ? sim.sd[t] : ""}</td></tr>`;
     $("#main").innerHTML = `${nControls()}${seg}<p class="muted small">Each conference from top to bottom: its ${c.pp} playoff seeds${c.seeding === "div" ? " (division winners first)" : ""}, then everyone else by record and the NFL tiebreakers. The line is the playoff cut. Tap a team for its schedule.</p>
       <div class="ncs">${c.confs.map((cf, ci) => {
         const L = sim.order.filter(t => nstate.sch.info[t].ci === ci), seeded = L.filter(t => sim.seeds.includes(t)).sort((a, b) => sim.sd[a] - sim.sd[b]), rest = L.filter(t => !sim.seeds.includes(t)), all = seeded.concat(rest);
