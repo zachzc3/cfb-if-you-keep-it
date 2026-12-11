@@ -112,6 +112,18 @@ td.opp .note { display: block; margin-left: 1.7em; font-size: 12px; color: var(-
 /* bracket */
 .bracket { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(175px, 1fr); gap: 14px; overflow-x: auto; align-items: start; }
 .round h3 { margin-top: 0; }
+.bk { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 0; }
+.bk svg { display: block; margin: 0 auto; height: auto; }
+.bk text { font-family: var(--data); fill: var(--ink); }
+.bk .bl { stroke: var(--muted); stroke-width: 1.2; }
+.bk .bn { font-size: 13px; }
+.bk .bw { font-weight: 700; }
+.bk .bs { font-size: 10.5px; fill: var(--muted); font-weight: 700; }
+.bk .bh1 { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.bk .bh2 { font-size: 10.5px; fill: var(--muted); }
+.bk .rg { font-family: var(--display); font-size: 20px; fill: var(--turf); opacity: .85; }
+.bk .cb { fill: var(--turf-soft); stroke: var(--turf); stroke-width: 1.2; }
+.bk .cn { font-family: var(--display); font-size: 19px; }
 .regions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .regions.wide { grid-template-columns: minmax(0, 1fr); }   /* four rounds per region (33-64 teams): one region per row */
 @media (max-width: 1000px) { .regions { grid-template-columns: minmax(0, 1fr); } }
@@ -519,6 +531,7 @@ function simulateSeason(SCH, seed, keepLog = true) {
   // playoff: top seeds get byes when the field isn't a power of two
   const N = SCH.cfg.playoff, seeds = order.slice(0, N), P = 1 << Math.ceil(Math.log2(N)), seedNo = id => seeds.indexOf(id) + 1;
   let slots = seedOrder(P).map(s => s <= N ? seeds[s - 1] : null);
+  const slots0 = slots.slice();
   const games = [], byes = [], byeSlots = [];   // pos = the matchup's place in its round, top of the bracket first
   SCH.rounds.forEach((rd, ri) => {
     const next = []; let si = 0;
@@ -533,11 +546,11 @@ function simulateSeason(SCH, seed, keepLog = true) {
     }
     slots = next;
   });
-  return { seed, elo, rec, log, swiss, order, seeds, iprRank, recRank, games, byes, byeSlots, champ: slots[0] };
+  return { seed, elo, rec, log, swiss, order, seeds, iprRank, recRank, games, byes, byeSlots, slots0, champ: slots[0] };
 }
 
 // ---------- state ----------
-const state = { cfg: loadCfg(), tab: "overview", simSeed: 2027, week: 0, team: IDS.find(id => TEAM[id].name === "Georgia"), odds: null };
+const state = { cfg: loadCfg(), tab: "overview", simSeed: 2027, week: 0, bview: "classic", team: IDS.find(id => TEAM[id].name === "Georgia"), odds: null };
 state.sch = makeSchedule(state.cfg);
 state.sim = simulateSeason(state.sch, state.simSeed);
 function applyCfg() {
@@ -675,8 +688,71 @@ function season() {
     <p class="muted small">Playoff Index = average of power-rating rank and record rank. The line marks the ${N}-team cut. Tap a team for its schedule.</p>
     <div class="tw"><table><thead><tr><th class="n">#</th><th>Team</th><th class="n">Record</th><th class="n">IPR</th><th class="n">IPR rank</th><th class="n">Record rank</th><th class="n">Index</th><th>Playoff</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
+// A printed-style bracket: one line per team, lines joined in pairs, left half reading in, right half mirrored, title in the middle.
+function classicBracket(S) {
+  const rounds = state.sch.rounds, R = rounds.length, P = 1 << R, half = P / 2, seedOf = {};
+  S.seeds.forEach((id, i) => seedOf[id] = i + 1);
+  const colW = R >= 6 ? 120 : R === 5 ? 132 : 150, centerW = 210, rowH = 21, pairGap = 9, top = 48;
+  const W = 2 * R * colW + centerW;
+  const ys = [Array.from({ length: half }, (_, i) => top + rowH + i * rowH + Math.floor(i / 2) * pairGap)];
+  for (let c = 1; c < R; c++) ys.push(Array.from({ length: half >> c }, (_, j) => (ys[c - 1][2 * j] + ys[c - 1][2 * j + 1]) / 2));
+  const H = Math.max(ys[0][half - 1] + 20, ys[R - 1][0] + 90);
+  const gameAt = (ri, pos) => S.games.find(g => g.ri === ri && g.pos === pos);
+  const byeAt = pos => S.byeSlots.find(b => b.pos === pos);
+  const teamAt = (c, j) => { if (c === 0) return S.slots0[j]; const g = gameAt(c - 1, j); if (g) return g.w; const b = c === 1 && byeAt(j); return b ? b.team : null; };
+  const X = (side, x) => side === 0 ? x : W - x;
+  const maxChars = Math.floor((colW - 58) / 6.1);
+  const short = s => s.length > maxChars ? s.slice(0, maxChars - 1) + "…" : s;
+  let out = "";
+  for (let c = 0; c < R; c++) {   // round headers, both sides
+    const rd = rounds[c], label = `<tspan class="bh1">${esc(rd.name)}</tspan><tspan x="{X}" dy="13" class="bh2">${fmtDate(rd.date)}</tspan>`;
+    [0, 1].forEach(side => { const x = X(side, (c + 0.5) * colW); out += `<text class="bh" x="${x}" y="18" text-anchor="middle">${label.replace("{X}", x)}</text>`; });
+  }
+  for (let c = 0; c < R; c++) {
+    const n = P >> c;
+    for (let j = 0; j < n; j++) {
+      const side = j < n / 2 ? 0 : 1, local = side ? j - n / 2 : j, y = ys[c][local];
+      if (c === 0 && byeAt(j >> 1)) continue;   // a bye: that team starts in the next column
+      const t = teamAt(c, j), xo = X(side, c * colW), xi = X(side, (c + 1) * colW);
+      out += `<line class="bl" x1="${xo}" y1="${y}" x2="${xi}" y2="${y}"/>`;
+      if (c < R - 1 && local % 2 === 0) out += `<line class="bl" x1="${xi}" y1="${y}" x2="${xi}" y2="${ys[c][local + 1]}"/>`;
+      if (!t) continue;
+      const g = gameAt(c, j >> 1), won = g && g.w === t, score = g ? (g.a === t ? g.sa : g.sb) : "";
+      const dir = side === 0 ? 1 : -1, anchor = side === 0 ? "start" : "end", sAnchor = side === 0 ? "end" : "start";
+      out += `<text class="bs" x="${xo + dir * 3}" y="${y - 5}" text-anchor="${anchor}">${seedOf[t]}</text>`;
+      out += `<image href="logos/${t}.png" x="${side === 0 ? xo + 19 : xo - 33}" y="${y - 17}" width="14" height="14"/>`;
+      out += `<text class="bn ${won ? "bw" : ""}" x="${xo + dir * 37}" y="${y - 5}" text-anchor="${anchor}"><title>${esc(TEAM[t].name)}</title>${esc(short(TEAM[t].name))}</text>`;
+      if (score !== "") out += `<text class="bn ${won ? "bw" : ""}" x="${xi - dir * 4}" y="${y - 5}" text-anchor="${sAnchor}">${score}</text>`;
+    }
+  }
+  if (R >= 4) {   // region names in the open space beside the finalists
+    const finalRd = rounds[R - 3];
+    [0, 1, 2, 3].forEach(r => {
+      const side = r < 2 ? 0 : 1, quarter = half / 2, idx = (r % 2) * quarter;
+      const yc = (ys[0][idx] + ys[0][idx + quarter - 1]) / 2;
+      out += `<text class="rg" x="${X(side, (R - 0.5) * colW)}" y="${yc}" text-anchor="middle">${esc(SITE[finalRd.sites[r]].name.replace(" Bowl", ""))}</text>`;
+    });
+  }
+  const f = gameAt(R - 1, 0), cx = W / 2, cy = ys[R - 1][0];
+  out += `<rect class="cb" x="${R * colW + 8}" y="${cy - 62}" width="${centerW - 16}" height="124" rx="10"/>
+    <text class="bh" x="${cx}" y="${cy - 44}" text-anchor="middle"><tspan class="bh1">National Champion</tspan></text>
+    <image href="logos/${S.champ}.png" x="${cx - 22}" y="${cy - 36}" width="44" height="44"/>
+    <text class="cn" x="${cx}" y="${cy + 26}" text-anchor="middle">${esc(TEAM[S.champ].name)}</text>
+    <text class="bh" x="${cx}" y="${cy + 44}" text-anchor="middle"><tspan class="bh2">${esc(TEAM[f.w].name)} ${Math.max(f.sa, f.sb)}, ${esc(TEAM[f.w === f.a ? f.b : f.a].name)} ${Math.min(f.sa, f.sb)} · ${fmtDate(rounds[R - 1].date)}</tspan></text>`;
+  if (R >= 3) {
+    const semi = rounds[R - 2];
+    [0, 1].forEach(side => out += `<text class="bh" x="${X(side, (R - 0.5) * colW)}" y="${cy - 22}" text-anchor="middle"><tspan class="bh2">${esc(SITE[semi.sites[side]].name)} winner</tspan></text>`);
+  }
+  // scales down to fit the page like a printed bracket fits the paper; narrow screens scroll sideways instead of shrinking past 960px
+  return `<div class="bk"><svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:${Math.min(W, 960)}px;max-width:${W}px" role="img" aria-label="Playoff bracket">${out}</svg></div>`;
+}
 function bracket() {
   const S = state.sim, seedOf = {}; S.seeds.forEach((id, i) => seedOf[id] = i + 1);
+  const viewSeg = `<div class="actions"><div class="seg" role="group">${[["classic", "Classic bracket"], ["rounds", "By round"]].map(([k, l]) => `<button data-bview="${k}" aria-pressed="${state.bview === k}">${l}</button>`).join("")}</div></div>`;
+  if (state.bview === "classic" && state.sch.rounds.length >= 2) {
+    $("#main").innerHTML = simControls() + viewSeg + classicBracket(S) + `<p class="muted small">Bold = winner. Byes start in the second column. ${state.sch.rounds.length >= 4 ? "The left half meets in the Rose Bowl, the right half in the Sugar Bowl." : ""} Scroll sideways on small screens.</p>`;
+    return;
+  }
   const side = (id, win, score) => `<div class="s ${win ? "win" : ""}"><span class="team"><span class="seed">${seedOf[id]}</span>${logo(id)}<span>${esc(TEAM[id].name)}</span></span><span class="num">${score}</span></div>`;
   const match = x => `<div class="m"><div class="site">${esc(x.site)}</div>${side(x.a, x.w === x.a, x.sa)}${side(x.b, x.w === x.b, x.sb)}</div>`;
   const champCard = `<div class="card champ">${logo(S.champ).replace('loading="lazy"', "")}<div class="name">${esc(TEAM[S.champ].name)}</div><div class="muted">${S.rec[S.champ].w}-${S.rec[S.champ].l} · seed ${seedOf[S.champ]}</div></div>`;
@@ -811,9 +887,10 @@ function route() {
   window.scrollTo(0, 0);
 }
 document.addEventListener("click", e => {
-  const t = e.target.closest("[data-tab],[data-act],[data-week],[data-team],[data-set][data-val],[data-delriv]");
+  const t = e.target.closest("[data-tab],[data-act],[data-week],[data-team],[data-set][data-val],[data-delriv],[data-bview]");
   if (!t) return;
   if (t.dataset.tab) { location.hash = "#independent/" + t.dataset.tab; return; }
+  if (t.dataset.bview) { state.bview = t.dataset.bview; bracket(); return; }
   if (t.dataset.week !== undefined) { state.week = t.dataset.week === "spring" ? "spring" : +t.dataset.week; season(); return; }
   if (t.dataset.team) { state.team = t.dataset.team; location.hash = "#independent/schedule"; return; }
   if (t.dataset.set) { state.cfg[t.dataset.set] = t.dataset.val; applyCfg(); return; }
