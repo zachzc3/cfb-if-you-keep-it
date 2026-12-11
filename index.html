@@ -68,6 +68,9 @@ main { padding-block: 20px 60px; }
 .btn:disabled { opacity: .5; cursor: default; }
 select, input[type=number] { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 7px 10px; }
 .chip { display: inline-block; font-family: var(--data); font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; padding: 2px 8px; border-radius: 99px; background: var(--turf-soft); color: var(--turf); }
+.chip { white-space: nowrap; }
+.wct td, .wct th { white-space: nowrap; }
+.wct .chip { font-size: 10px; padding: 1px 6px; }
 .chip.soon { background: var(--pylon-soft); color: var(--pylon); }
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
@@ -4056,7 +4059,7 @@ function wOverview() {
   <section class="card"><h2>Places per federation</h2><p class="small muted">Direct places + playoff places, each cycle.</p><div class="tw"><table><thead><tr><th>Federation</th><th class="n">Teams</th>${run.cycles.map(cy => `<th class="n">${cy.wcY}</th>`).join("")}<th class="n">Teams at the finals, total</th></tr></thead><tbody>${slotRows}</tbody></table></div></section>`;
 }
 function wGroupCard(title, T, mark, sub = "") {
-  return `<section class="card"><h3>${title}</h3>${sub}<div class="tw"><table><thead><tr><th class="n">#</th><th>Team</th><th class="n">W-L-T</th><th class="n">Pts</th><th class="n">PD</th></tr></thead><tbody>${T.map((r, i) => `<tr class="click" data-wteam="${r.t}"><td class="n">${i + 1}</td><td><span class="ncn">${tn(r.t)}${mark(r.t) || ""}</span></td><td class="n">${r.w}-${r.l}-${r.d}</td><td class="n"><b>${r.pts}</b></td><td class="n">${r.pf - r.pa > 0 ? "+" : ""}${r.pf - r.pa}</td></tr>`).join("")}</tbody></table></div></section>`;
+  return `<section class="card wct"><h3>${title}</h3>${sub}<div class="tw"><table><thead><tr><th class="n">#</th><th>Team</th><th class="n">W-L-T</th><th class="n">Pts</th><th class="n">PD</th></tr></thead><tbody>${T.map((r, i) => `<tr class="click" data-wteam="${r.t}"><td class="n">${i + 1}</td><td><span class="ncn">${tn(r.t)}${mark(r.t) || ""}</span></td><td class="n">${r.w}-${r.l}-${r.d}</td><td class="n"><b>${r.pts}</b></td><td class="n">${r.pf - r.pa > 0 ? "+" : ""}${r.pf - r.pa}</td></tr>`).join("")}</tbody></table></div></section>`;
 }
 function wQualView() {
   const run = wstate.run, cy = run.cycles[wstate.cyc], feds = wFeds(), fi = Math.min(wstate.fed, feds.length);
@@ -4069,11 +4072,11 @@ function wQualView() {
       ${P.r2.map((g, i) => `<div class="bk">${bTree(node(g, P.r1[i] ? [node(P.r1[i], [])] : []), 220)}</div>`).join("")}
       <h3>The field</h3><p class="small">${P.seeds.map((t, i) => `${i + 1}. ${wNm(t)} (${esc(wFed(t))})`).join(" · ")}</p></section>`;
   } else {
-    const q = cy.qual[fi], st = t => q.direct.includes(t) ? '<span class="chip">World Cup</span>' : q.po.includes(t) ? '<span class="chip soon">Playoff</span>' : "";
-    const rk = q.rank.map((r, i) => `<tr class="click" data-wteam="${r.t}"><td class="n">${i + 1}</td><td><span class="ncn">${tn(r.t)}${st(r.t)}</span></td><td class="small">${q.groups.length > 1 ? `Group ${WL[r.gi]}, ` : ""}${bOrd(r.pos + 1)}</td><td class="n">${r.w}-${r.l}-${r.d}</td><td class="n">${r.pts}</td></tr>`).join("");
-    body = `<p class="small muted">${esc(q.name)}: ${q.alloc.direct} direct place${q.alloc.direct === 1 ? "" : "s"} and ${q.alloc.po} playoff place${q.alloc.po === 1 ? "" : "s"}. ${q.groups.length > 1 ? `${q.groups.length} groups, home and away` : "One league, home and away"}, ${q.mdOf.length} matchdays spread over the windows from March ${cy.Y} to ${fmtDate(wDate(cy.Y, q.mdOf[q.mdOf.length - 1]))}, ${cy.Y + Math.floor(q.mdOf[q.mdOf.length - 1] / 10)}; friendlies fill the other matchdays. Tap a team for its schedule.</p>
+    const q = cy.qual[fi], st = t => q.direct.includes(t) ? '<span class="chip" title="Straight to the World Cup">Q</span>' : q.po.includes(t) ? '<span class="chip soon" title="Intercontinental playoff">PO</span>' : "";
+    const rk = q.rank.map((r, i) => `<tr class="click" data-wteam="${r.t}"><td class="n">${i + 1}</td><td><span class="ncn">${tn(r.t)}${st(r.t)}</span></td><td class="small">${q.groups.length > 1 ? `${WL[r.gi]}, ` : ""}${bOrd(r.pos + 1)}</td><td class="n">${r.w}-${r.l}-${r.d}</td><td class="n">${r.pts}</td></tr>`).join("");
+    body = `<p class="small muted">${esc(q.name)}: ${q.alloc.direct} direct place${q.alloc.direct === 1 ? "" : "s"} and ${q.alloc.po} playoff place${q.alloc.po === 1 ? "" : "s"}. ${q.groups.length > 1 ? `${q.groups.length} groups, home and away` : "One league, home and away"}, ${q.mdOf.length} matchdays spread over the windows from March ${cy.Y} to ${fmtDate(wDate(cy.Y, q.mdOf[q.mdOf.length - 1]))}, ${cy.Y + Math.floor(q.mdOf[q.mdOf.length - 1] / 10)}; friendlies fill the other matchdays. <span class="chip">Q</span> straight to the World Cup, <span class="chip soon">PO</span> to the intercontinental playoff. Tap a team for its schedule.</p>
       <div class="grid2">${q.tables.map((T, gi) => wGroupCard(q.groups.length > 1 ? `Group ${WL[gi]}` : esc(q.name), T, st)).join("")}
-      <section class="card"><h3>Who goes</h3><p class="small muted">Group finish first, then points per game, then point difference per game.</p><div class="tw"><table><thead><tr><th class="n">#</th><th>Team</th><th>Finish</th><th class="n">W-L-T</th><th class="n">Pts</th></tr></thead><tbody>${rk}</tbody></table></div></section></div>`;
+      <section class="card wct"><h3>Who goes</h3><p class="small muted">Group finish first, then points per game, then point difference per game.</p><div class="tw"><table><thead><tr><th class="n">#</th><th>Team</th><th>Finish</th><th class="n">W-L-T</th><th class="n">Pts</th></tr></thead><tbody>${rk}</tbody></table></div></section></div>`;
   }
   $("#main").innerHTML = `${wControls()}${wCycPills()}${pills}${body}`;
 }
