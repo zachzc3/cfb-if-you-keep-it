@@ -86,6 +86,10 @@ select, input[type=number] { border: 1px solid var(--line); background: var(--su
 .mconf .mh .mcs { font: 12px var(--body, inherit); padding: 1px 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--card, #fff); color: var(--muted); max-width: 110px; }
 .mconf .mh small { color: var(--muted); white-space: nowrap; font-size: 12px; }
 .mconf .mx { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 18px; line-height: 1; padding: 0 4px; }
+.nboard { display: grid; grid-template-columns: 1fr; gap: 12px; }
+.ndvs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 8px; }
+.ndv { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; }
+.ndv .mdvn { font-family: var(--data); font-weight: 600; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); border: 1px dashed transparent; background-color: transparent; padding: 1px 4px; border-radius: 6px; }
 .mdiv { border: 1px dashed transparent; border-radius: 8px; padding: 4px; transition: background .15s, border-color .15s; }
 .mdiv + .mdiv { margin-top: 4px; border-top-color: var(--line); }
 .mdiv > span { display: block; font-family: var(--data); font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 4px; }
@@ -801,7 +805,7 @@ const SCENARIOS = [
   { id: "mega", live: true, title: "Mega Conferences", tag: "Drag and drop", d: "Drag all 68 power programs into two, three or four super conferences. Turn on two divisions or four geographic pods, protect rivals across divisions and outside the conference, add conference challenges, then simulate." },
   { id: "super", live: true, title: "Two Superconferences", tag: "Big Ten 24, SEC 20", d: "The Big Ten grows to 24 with Notre Dame, Miami, Stanford, Cal, Virginia and North Carolina; the SEC to 20 with Clemson, Georgia Tech, Florida State and NC State. The ACC rebuilds from the American and Sun Belt, and the Big 12 and Pac-12 carry on. Pods, rivals, title games and the playoff all work like Mega Conferences." },
   { id: "eighty", live: true, title: "80 Teams, 8 Conferences", tag: "Prestige draft", d: "The 68 power programs and the 12 best Group of Six programs in eight conferences of ten, each built around one of the eight biggest names and balanced on prestige. Seven conference games, recommended conference challenges, and a guaranteed rival every year: Texas-Oklahoma, Michigan-Ohio State, Notre Dame-USC." },
-  { id: "divisions", title: "80 Teams, NFL-Style", tag: "5 x 4 x 4", d: "Five conferences of four-team divisions, a rotating division, place-based games and open non-conference slots." },
+  { id: "nfl", live: true, title: "80 Teams, NFL-Style", tag: "20 divisions of 4", d: "Four conferences of five four-team divisions, with rivals in the same division. Like the NFL, last season's finish sets part of the schedule: three division games, four against the teams that finished in your place across the conference, four against a division from another conference, and a rival game. The higher seed hosts the playoff." },
   { id: "pcsa2032", title: "2032 Under the PCSA", tag: "Projection", d: "If the Protect College Sports Act becomes law: 19-team caps, the $700 million rule and what the map looks like in 2032." },
 ];
 function viewHome() {
@@ -1008,7 +1012,7 @@ function classicBracket(S, rounds = state.sch.rounds) {
     <text class="bh" x="${cx}" y="${cy + 44}" text-anchor="middle"><tspan class="bh2">${esc(TEAM[f.w].name)} ${Math.max(f.sa, f.sb)}, ${esc(TEAM[f.w === f.a ? f.b : f.a].name)} ${Math.min(f.sa, f.sb)} · ${fmtDate(rounds[R - 1].date)}</tspan></text>`;
   if (R >= 3) {
     const semi = rounds[R - 2];
-    [0, 1].forEach(side => out += `<text class="bh" x="${X(side, (R - 0.5) * colW)}" y="${cy - 36}" text-anchor="middle"><tspan class="bh2">${esc(SITE[semi.sites[side]].name)} winner</tspan></text>`);
+    [0, 1].forEach(side => out += `<text class="bh" x="${X(side, (R - 0.5) * colW)}" y="${cy - 36}" text-anchor="middle"><tspan class="bh2">${semi.labels ? esc(semi.labels[side]) : esc(SITE[semi.sites[side]].name) + " winner"}</tspan></text>`);
   }
   // scales down to fit the page like a printed bracket fits the paper; narrow screens scroll sideways instead of shrinking past 960px
   return `<div class="bk"><svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:${Math.min(W, 960)}px;max-width:${W}px" role="img" aria-label="Playoff bracket">${out}</svg></div>`;
@@ -1285,8 +1289,7 @@ const MREG = [["Pacific", 38.5, -121], ["Mountain", 40.5, -110], ["Southwest", 3
   ["Northeast", 41.5, -75], ["Atlantic", 36.5, -78], ["Southeastern", 33, -84], ["Gulf South", 31, -90], ["Mid-South", 36, -87]];
 let MW80 = 10;   // prestige weight for the 80-team draw: 0 = geography only, 10 = balanced, 20 = prestige first
 function eightyPreset() {
-  const val = t => mPrest(t) + (TEAM[t].elo - 1300) / 10;
-  const g6 = [...G6IDS].sort((a, b) => val(b) - val(a)).slice(0, 12), field = BASE.concat(g6);
+  const field = field80(), g6 = field.slice(BASE.length);
   const ord = [...field].sort((a, b) => mPrest(b) - mPrest(a) || TEAM[b].elo - TEAM[a].elo), k = 8, n = field.length, cap = Math.ceil(n / k);
   const anchors = ord.slice(0, k), pin = new Set(anchors), as = {}, pv = {}; field.forEach(t => pv[t] = mPrest(t));
   const dd = (t, c) => miles(TEAM[t].lat, TEAM[t].lon, c[0], c[1]);
@@ -2275,9 +2278,414 @@ document.addEventListener("toggle", e => { const g = e.target.dataset && e.targe
 document.addEventListener("pointercancel", e => mEnd(e, false));
 
 // ---------- routing and events ----------
+// ---------- 80 Teams, NFL-Style: four conferences of five four-team divisions ----------
+// Schedule formula (12 games): 3 division games, 4 games against the teams that finished in the same place in the
+// conference's other divisions, 4 against a whole division from another conference, and 1 guaranteed rival game.
+// Division winners and wild cards make a playoff inside each conference; the higher seed hosts.
+let NRW = 30;   // how much a rivalry counts against distance when drawing divisions (rivalry weight x NRW vs miles)
+const NKEY = "cfbiyki.nfl.v1", NCONF = ["East", "North", "South", "West"];
+const NREG = [["Northwest", 46.5, -121], ["Bay", 37.6, -122], ["Pacific", 34, -118], ["Desert", 33, -111.5], ["Rockies", 40, -106], ["Big Sky", 43.6, -114],
+  ["Lone Star", 30.5, -97], ["Red River", 34.5, -97.5], ["Plains", 39, -97], ["Ozark", 36, -93], ["Bayou", 31, -91.5], ["Gulf", 31, -87.5], ["Delta", 34, -89.5],
+  ["Heartland", 41.5, -93], ["Lakes", 43.5, -88.5], ["Great Lakes", 42, -84], ["Ohio Valley", 39.5, -84.5], ["Bluegrass", 37.5, -85.5], ["Volunteer", 35.6, -85],
+  ["Peach", 33, -83.5], ["Sunshine", 28, -82], ["Palmetto", 34, -81], ["Piedmont", 36, -79.5], ["Tidewater", 37.5, -77], ["Appalachian", 38.6, -80.5],
+  ["Keystone", 40.6, -77.5], ["Empire", 42.8, -75.5], ["New England", 42.3, -71.5], ["Chesapeake", 39, -76.5], ["Mountain", 40.7, -111.8], ["Prairie", 44, -97]];
+const NPLAY = { 2: "8", 4: "16", 6: "24", 8: "32" };
+const NX = { partner: "Rival game", place: "Same place, another conference", g6: "Group of Six" };
+const field80 = () => { const val = t => mPrest(t) + (TEAM[t].elo - 1300) / 10; return BASE.concat([...G6IDS].sort((a, b) => val(b) - val(a)).slice(0, 12)); };
+const nOrd = n => ["1st", "2nd", "3rd", "4th"][n];
+const nPerms = n => { const out = []; (function pr(a, l) { if (l === a.length) { out.push(a.slice()); return; } for (let i = l; i < a.length; i++) { [a[l], a[i]] = [a[i], a[l]]; pr(a, l + 1); [a[l], a[i]] = [a[i], a[l]]; } })([...Array(n).keys()], 0); return out; };
+// Split items into groups of `size`, maximizing the summed pair score inside groups: balanced k-means start, then swaps, with restarts.
+function nGroup(items, size, ps, pos, seed) {
+  const n = items.length, k = n / size, R = rng(seed), P = items.map((_, i) => items.map((_, j) => i === j ? 0 : ps(i, j)));
+  const dist = (p, c) => miles(p[0], p[1], c[0], c[1]);
+  let C = [pos(0)];
+  while (C.length < k) { let bi = 0, bd = -1; items.forEach((_, i) => { const d = Math.min(...C.map(c => dist(pos(i), c))); if (d > bd) { bd = d; bi = i; } }); C.push(pos(bi)); }
+  let as = [];
+  for (let it = 0; it < 15; it++) {
+    as = Array(n).fill(-1); const cnt = Array(k).fill(0);
+    items.flatMap((_, i) => C.map((c, j) => [dist(pos(i), c), i, j])).sort((x, y) => x[0] - y[0]).forEach(([, i, j]) => { if (as[i] < 0 && cnt[j] < size) { as[i] = j; cnt[j]++; } });
+    C = C.map((c, j) => { const m = items.map((_, i) => i).filter(i => as[i] === j); return [m.reduce((s, i) => s + pos(i)[0], 0) / m.length, m.reduce((s, i) => s + pos(i)[1], 0) / m.length]; });
+  }
+  const total = a => { let s = 0; for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (a[i] === a[j]) s += P[i][j]; return s; };
+  const climb = a => {
+    for (let imp = true, pass = 0; imp && pass < 60; pass++) {
+      imp = false;
+      for (let x = 0; x < n; x++) for (let y = x + 1; y < n; y++) {
+        const gx = a[x], gy = a[y]; if (gx === gy) continue;
+        let d = 0; for (let z = 0; z < n; z++) { if (z === x || z === y) continue; if (a[z] === gx) d += P[y][z] - P[x][z]; else if (a[z] === gy) d += P[x][z] - P[y][z]; }
+        if (d > 1e-9) { a[x] = gy; a[y] = gx; imp = true; }
+      }
+    }
+    return a;
+  };
+  let best = climb(as.slice()), bs = total(best);
+  for (let r = 0; r < 40; r++) {   // shake it up and climb again; keep the best
+    const a = best.slice(); for (let s = 0; s < n / 2; s++) { const x = (R() * n) | 0, y = (R() * n) | 0; [a[x], a[y]] = [a[y], a[x]]; }
+    climb(a); const t = total(a); if (t > bs) { bs = t; best = a; }
+  }
+  return Array.from({ length: k }, (_, j) => items.filter((_, i) => best[i] === j));
+}
+function nDraw(mode) {
+  const F = field80(), RW = mode === "geo" ? 0 : NRW, ll = t => [TEAM[t].lat, TEAM[t].lon];
+  const ps = (a, b) => { const m = tmiles(a, b); return RW * rivW(a, b) - m * (1 + m / 500); };   // long trips cost more than their miles
+  const divs = nGroup(F, 4, (i, j) => ps(F[i], F[j]), i => ll(F[i]), 4242);
+  const dc = divs.map(mCen), dsc = (i, j) => { let s = 0; divs[i].forEach(a => divs[j].forEach(b => s += ps(a, b))); return s; };
+  const confs = nGroup(divs.map((_, i) => i), 5, (i, j) => dsc(i, j), i => dc[i], 77);
+  // conference names: compass points around the middle of the field
+  const cc = confs.map(m => mCen(m.flatMap(i => divs[i]))), mid = mCen(F), dirs = { North: [1, 0], South: [-1, 0], East: [0, 1], West: [0, -1] };
+  let bestP = null, bv = -Infinity;
+  nPerms(4).forEach(p => { const v = p.reduce((s, ni, j) => s + dirs[NCONF[ni]][0] * (cc[j][0] - mid[0]) + dirs[NCONF[ni]][1] * (cc[j][1] - mid[1]) * 0.8, 0); if (v > bv) { bv = v; bestP = p; } });
+  // division names: each takes the nearest regional name still free
+  const dn = [], used = new Set();
+  NREG.flatMap(([nm, la, lo]) => dc.map((c, j) => [miles(la, lo, c[0], c[1]), nm, j])).sort((a, b) => a[0] - b[0]).forEach(([, nm, j]) => { if (!dn[j] && !used.has(nm)) { dn[j] = nm; used.add(nm); } });
+  return confs.map((m, j) => ({ n: NCONF[bestP[j]], divs: m.sort((a, b) => dc[a][1] - dc[b][1]).map(i => ({ n: dn[i], t: divs[i] })) })).sort((a, b) => NCONF.indexOf(a.n) - NCONF.indexOf(b.n));
+}
+const NDEF = { games: 12, x: "partner", pp: 6, seeding: "div", semis: "host", draw: "riv" };
+function nNorm(c) {
+  c = c && typeof c === "object" ? c : {};
+  for (const [k, v] of Object.entries(NDEF)) if (c[k] == null) c[k] = v;
+  if (![11, 12, 13].includes(c.games)) c.games = 12;
+  if (!NX[c.x]) c.x = "partner";
+  if (!NPLAY[c.pp]) c.pp = 6;
+  if (c.seeding !== "record") c.seeding = "div";
+  if (c.semis !== "neutral") c.semis = "host";
+  if (c.draw !== "geo") c.draw = "riv";
+  const ids = Array.isArray(c.confs) ? c.confs.flatMap(x => (x.divs || []).flatMap(d => d.t || [])) : [];
+  const ok = Array.isArray(c.confs) && c.confs.length === 4 && c.confs.every(x => x.divs && x.divs.length === 5 && x.divs.every(d => d.t && d.t.length === 4)) && new Set(ids).size === 80 && ids.every(t => TEAM[t]);
+  if (!ok) c.confs = nDraw(c.draw);
+  return c;
+}
+// pair everyone up (score: higher is better, null = not allowed); greedy, then repair leftovers by breaking up a weak pair
+function nMatch(ids, score) {
+  const cand = [];
+  for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) { const s = score(ids[i], ids[j]); if (s != null) cand.push([ids[i], ids[j], s]); }
+  cand.sort((x, y) => y[2] - x[2]);
+  const mate = {}; cand.forEach(([a, b]) => { if (!mate[a] && !mate[b]) { mate[a] = b; mate[b] = a; } });
+  for (let guard = 0; guard < 200; guard++) {
+    const left = ids.filter(t => !mate[t]); if (left.length < 2) break;
+    const u = left[0]; let best = null;
+    for (const v of left.slice(1)) {
+      const d = score(u, v); if (d != null && (!best || d > best.g)) best = { g: d, v };
+      for (const x of ids) {
+        const y = mate[x]; if (!y) continue;
+        const s1 = score(u, x), s2 = score(v, y); if (s1 == null || s2 == null) continue;
+        const g = s1 + s2 - score(x, y); if (!best || g > best.g) best = { g, v, x, y };
+      }
+    }
+    if (!best) break;
+    if (best.x) { mate[u] = best.x; mate[best.x] = u; mate[best.v] = best.y; mate[best.y] = best.v; }
+    else { mate[u] = best.v; mate[best.v] = u; }
+  }
+  // swap partners between two pairs whenever that scores better (so the leftovers aren't stuck with whoever is far away)
+  for (let imp = true, pass = 0; imp && pass < 30; pass++) {
+    imp = false; const P2 = ids.filter(a => mate[a] && a < mate[a]);
+    for (let i = 0; i < P2.length; i++) for (let j = i + 1; j < P2.length; j++) {
+      const a = P2[i], b = mate[a], x = P2[j], y = mate[x]; if (!b || !y || x === b || y === a) continue;
+      const cur = score(a, b) + score(x, y);
+      for (const [p, q, r, t] of [[a, x, b, y], [a, y, b, x]]) {
+        const s1 = score(p, q), s2 = score(r, t); if (s1 == null || s2 == null || s1 + s2 <= cur + 1e-9) continue;
+        mate[p] = q; mate[q] = p; mate[r] = t; mate[t] = r; imp = true; break;
+      }
+    }
+  }
+  const pairs = []; ids.forEach(a => { if (mate[a] && a < mate[a]) pairs.push([a, mate[a]]); });
+  return { pairs, left: ids.filter(t => !mate[t]) };
+}
+// cross-conference division pairings: pair the conferences, then their divisions, so the most rivalries cross (closer breaks ties)
+function nCross(c) {
+  const ps = (a, b) => 8 * rivW(a, b) - tmiles(a, b), dsc = (A, B) => { let s = 0; A.forEach(a => B.forEach(b => s += ps(a, b))); return s; };
+  const perms = nPerms(5);
+  const bestDiv = (ci, cj) => {
+    let bp = null, bv = -Infinity;
+    perms.forEach(p => { const v = p.reduce((s, dj, di) => s + dsc(c.confs[ci].divs[di].t, c.confs[cj].divs[dj].t), 0); if (v > bv) { bv = v; bp = p; } });
+    return { v: bv, pairs: bp.map((dj, di) => [ci, di, cj, dj]) };
+  };
+  let best = null;
+  [[[0, 1], [2, 3]], [[0, 2], [1, 3]], [[0, 3], [1, 2]]].forEach(pp => { const r = pp.map(([a, b]) => bestDiv(a, b)), v = r[0].v + r[1].v; if (!best || v > best.v) best = { v, pairs: r[0].pairs.concat(r[1].pairs), cp: pp }; });
+  return best;
+}
+function nBuild(c, attempt) {
+  const R = rng(777 + attempt * 31), F = c.confs.flatMap(cf => cf.divs.flatMap(d => d.t)), FS = new Set(F), info = {}, warn = [];
+  c.confs.forEach((cf, ci) => cf.divs.forEach((d, di) => [...d.t].sort((a, b) => (D.rank26[a] ?? 999) - (D.rank26[b] ?? 999) || TEAM[b].elo - TEAM[a].elo).forEach((t, p) => info[t] = { ci, di, p })));
+  const G = [], has = new Set(), n = {}; F.forEach(t => n[t] = 0);
+  const add = (a, b, kind, extra = {}) => { has.add(pairKey(a, b)); n[a]++; n[b]++; G.push({ a, b, kind, conf: info[a].ci === info[b].ci, ...extra }); };
+  c.confs.forEach(cf => cf.divs.forEach(d => d.t.forEach((a, i) => d.t.slice(i + 1).forEach(b => add(a, b, "div")))));
+  c.confs.forEach((cf, ci) => [0, 1, 2, 3].forEach(p => { const L = F.filter(t => info[t].ci === ci && info[t].p === p); L.forEach((a, i) => L.slice(i + 1).forEach(b => add(a, b, "place"))); }));
+  const X = nCross(c);
+  X.pairs.forEach(([ci, di, cj, dj]) => c.confs[ci].divs[di].t.forEach(a => c.confs[cj].divs[dj].t.forEach(b => add(a, b, "cross"))));
+  const partner = {};
+  if (c.games >= 12 && c.x !== "g6") {
+    const m = c.x === "partner"
+      ? nMatch(F, (a, b) => has.has(pairKey(a, b)) ? null : rivW(a, b) > 0 ? 1e4 + rivW(a, b) * 100 - tmiles(a, b) / 10 : -tmiles(a, b) / 10)
+      : nMatch(F, (a, b) => has.has(pairKey(a, b)) || info[a].ci === info[b].ci || info[a].p !== info[b].p ? null : -tmiles(a, b));
+    m.pairs.forEach(([a, b]) => { const r = RIVBY[pairKey(a, b)]; add(a, b, c.x === "partner" ? "riv" : "xplace", { name: r ? r.name : "" }); partner[a] = b; partner[b] = a; });
+    if (m.left.length) warn.push(`No ${c.x === "partner" ? "rival game" : "same-place game"} left for ${m.left.map(t => TEAM[t].name).join(", ")}; ${m.left.length > 1 ? "they get" : "it gets"} a Group of Six game instead.`);
+  }
+  // weeks: the biggest rivalries go on the last Saturday, everything else is edge-colored (nobody plays twice in a week),
+  // cross-conference weeks first and division games last, like the NFL's late-season division slate
+  const W = 14, last = 13, rw = new Set();
+  [...G].sort((x, y) => rivW(y.a, y.b) - rivW(x.a, x.b)).forEach(g => { if (rivW(g.a, g.b) < 30 || rw.has(g.a) || rw.has(g.b)) return; rw.add(g.a); rw.add(g.b); g.rw = true; });
+  const rest = G.filter(g => !g.rw), deg = {}; F.forEach(t => deg[t] = 0); rest.forEach(g => { deg[g.a]++; deg[g.b]++; });
+  const Cn = Math.max(...Object.values(deg)) + 1;
+  if (Cn > 13) throw new Error("too many games");
+  const { col } = colorEdges(rest.map(g => [g.a, g.b]), Cn, R, F);
+  rest.forEach(g => g.c = col(g.a, g.b));
+  const colors = [...new Set(rest.map(g => g.c))], rank = { cross: 0, xplace: 0, riv: 1, place: 2, div: 3 };
+  const lean = cl => { const l = rest.filter(g => g.c === cl); return l.reduce((s, g) => s + rank[g.kind], 0) / Math.max(1, l.length); };
+  colors.sort((x, y) => lean(x) - lean(y));
+  const cw = {}; colors.forEach((cl, i) => cw[cl] = 13 - colors.length + i);
+  G.forEach(g => g.wk = g.rw ? last : cw[g.c]);
+  const busy = {}; F.forEach(t => busy[t] = new Set()); G.forEach(g => { busy[g.a].add(g.wk); busy[g.b].add(g.wk); });
+  R.shuffle(rest.slice()).sort((x, y) => rank[y.kind] - rank[x.kind]).forEach(g => {   // teams without a rivalry on the last Saturday pull a division game into it
+    if (busy[g.a].has(last) || busy[g.b].has(last)) return;
+    busy[g.a].delete(g.wk); busy[g.b].delete(g.wk); g.wk = last; busy[g.a].add(last); busy[g.b].add(last);
+  });
+  // Group of Six games: at home, on the earliest open Saturdays, against the nearest school outside the 80
+  const pool = G6IDS.filter(t => !FS.has(t)), slots = [];
+  F.forEach(t => { const free = Array.from({ length: W }, (_, w) => w).filter(w => !busy[t].has(w)).sort((x, y) => (x === last) - (y === last) || x - y); for (let i = 0; i < c.games - n[t] && free.length; i++) slots.push({ t, wk: free.shift() }); });
+  const wkB = new Set(), cnt = {}, got = [], mine = new Set();
+  slots.flatMap((s, i) => pool.map(o => [i, o, tmiles(s.t, o)])).sort((x, y) => x[2] - y[2]).forEach(([i, o]) => {
+    const s = slots[i]; if (got[i] || wkB.has(o + "@" + s.wk) || (cnt[o] || 0) >= 3 || mine.has(s.t + ">" + o)) return;
+    got[i] = o; wkB.add(o + "@" + s.wk); cnt[o] = (cnt[o] || 0) + 1; mine.add(s.t + ">" + o);
+  });
+  slots.forEach((s, i) => {
+    let o = got[i];
+    if (!o) { o = FCSIDS.filter(x => !wkB.has(x + "@" + s.wk) && !mine.has(s.t + ">" + x)).sort((a, b) => tmiles(s.t, a) - tmiles(s.t, b))[0]; wkB.add(o + "@" + s.wk); mine.add(s.t + ">" + o); }
+    G.push({ a: s.t, b: o, kind: got[i] ? "g6" : "fcs", wk: s.wk, h: s.t, v: o });
+  });
+  // home and away: even out each team's count, earliest games first
+  const homes = {}; F.forEach(t => homes[t] = 0); G.filter(g => g.h).forEach(g => homes[g.h]++);
+  G.filter(g => !g.h).sort((x, y) => x.wk - y.wk).forEach(g => { const aH = homes[g.a] < homes[g.b] || (homes[g.a] === homes[g.b] && R() < 0.5); g.h = aH ? g.a : g.b; g.v = aH ? g.b : g.a; homes[g.h]++; });
+  F.forEach(t => { const w = G.filter(g => g.a === t || g.b === t).map(g => g.wk); if (new Set(w).size !== w.length) throw new Error("double week " + t); });
+  const byWeek = Array.from({ length: W }, () => []); G.forEach(g => byWeek[g.wk].push(g));
+  return { c, F, info, W, last, games: G, byWeek, cross: X, partner, homes, warn };
+}
+function nSchedule(c) { let err; for (let a = 0; a < 10; a++) { try { return nBuild(c, a); } catch (e) { err = e; } } throw err; }
+function nSim(S, seed) {
+  const R = rng(seed), c = S.c, F = S.F, info = S.info, elo = {}, rec = {}, drec = {}, crec = {}, log = [], beat = new Set();
+  F.forEach(t => { elo[t] = TEAM[t].elo; rec[t] = { w: 0, l: 0 }; drec[t] = { w: 0, l: 0 }; crec[t] = { w: 0, l: 0 }; });
+  function game(a, b, home) {   // same model as the other scenarios; home 1 = a hosts, 0 = neutral
+    const eb = b in elo ? elo[b] : TEAM[b].elo, hf = D.hfa * home;
+    let m = (elo[a] - eb + hf) / D.pts + D.sd * R.normal();
+    if (Math.abs(m) < 0.5) m = R() < 0.5 ? -3 : 3;
+    let sa = Math.max(0, Math.round(27 + m / 2 + 2 * R.normal())), sb = Math.max(0, sa - Math.round(m));
+    if (sa === sb) sa += 3;
+    const aWon = sa > sb, exp = 1 / (1 + Math.pow(10, -(elo[a] + hf - eb) / 400)), gap = aWon ? elo[a] + hf - eb : eb - elo[a] - hf;
+    const delta = K * Math.log(Math.abs(sa - sb) + 1) * 2.2 / (gap * 0.001 + 2.2) * ((aWon ? 1 : 0) - exp);
+    elo[a] += delta; rec[a][aWon ? "w" : "l"]++;
+    if (b in rec) { elo[b] -= delta; rec[b][aWon ? "l" : "w"]++; }
+    return { w: aWon ? a : b, l: aWon ? b : a, sa, sb };
+  }
+  S.byWeek.forEach((list, wk) => list.forEach(g => {
+    const r = game(g.h, g.v, 1);
+    if (g.kind === "div") { drec[r.w].w++; drec[r.l].l++; }
+    if (g.conf) { crec[r.w].w++; crec[r.l].l++; }
+    if (rec[g.v]) beat.add(r.w + ">" + r.l);
+    log.push({ wk, a: g.h, b: g.v, g, sa: r.sa, sb: r.sb, ra: `${rec[g.h].w}-${rec[g.h].l}`, rb: rec[g.v] ? `${rec[g.v].w}-${rec[g.v].l}` : "" });
+  }));
+  const pc = r => r.w + r.l ? r.w / (r.w + r.l) : 0;
+  // NFL-style tiebreakers: record, head-to-head, division record, conference record, then rating
+  const cmp = (x, y) => pc(rec[y]) - pc(rec[x]) || (beat.has(y + ">" + x) ? 1 : beat.has(x + ">" + y) ? -1 : 0) || pc(drec[y]) - pc(drec[x]) || pc(crec[y]) - pc(crec[x]) || elo[y] - elo[x];
+  const order = [...F].sort(cmp), stand = c.confs.map(cf => cf.divs.map(d => [...d.t].sort(cmp)));
+  const P = c.pp, Pc = 1 << Math.ceil(Math.log2(P)), sd = {}, reg = {}, divWin = new Set();
+  const regs = c.confs.map((cf, ci) => {
+    const wins = stand[ci].map(st => st[0]).sort(cmp); wins.forEach(t => divWin.add(t));
+    const rest = F.filter(t => info[t].ci === ci && !wins.includes(t)).sort(cmp);
+    const t = c.seeding === "div" ? wins.concat(rest).slice(0, P) : F.filter(x => info[x].ci === ci).sort(cmp).slice(0, P);
+    t.forEach((id, i) => { sd[id] = i + 1; reg[id] = cf.n; });
+    return { name: cf.n, t };
+  });
+  const rk = r => order.indexOf(r.t[0]), byR = [...regs].sort((a, b) => rk(a) - rk(b)), place = [byR[0], byR[3], byR[1], byR[2]];
+  let slots = place.flatMap(r => seedOrder(Pc).map(q => r.t[q - 1] || null));
+  const nc = Math.log2(Pc), cn = ["Conference championship", "Divisional round", "Wild card"], cd = [Date.UTC(2027, 11, 18), Date.UTC(2027, 11, 11), Date.UTC(2027, 11, 4)];
+  const rounds = Array.from({ length: nc }, (_, i) => ({ name: cn[nc - 1 - i], date: cd[nc - 1 - i], campus: true }))
+    .concat([{ name: "National semifinals", date: Date.UTC(2028, 0, 1), campus: c.semis === "host", sites: ["Rose", "Sugar"], labels: c.semis === "host" ? ["Higher seed hosts", "Higher seed hosts"] : null },
+      { name: "National championship", date: Date.UTC(2028, 0, 10), campus: false, sites: ["Championship"] }]);
+  if (nc === 2) rounds[0].name = "Conference semifinals";
+  const better = (x, y) => (reg[x] === reg[y] ? sd[x] - sd[y] : order.indexOf(x) - order.indexOf(y)) < 0;
+  const slots0 = slots.slice(), games = [], byes = [], byeSlots = [];
+  rounds.forEach((rd, ri) => {
+    const next = []; let si = 0;
+    for (let k = 0; k < slots.length; k += 2) {
+      const x = slots[k], y = slots[k + 1], pos = k / 2;
+      if (!x || !y) { next.push(x || y); if (ri === 0 && (x || y)) { byes.push(x || y); byeSlots.push({ pos, team: x || y }); } continue; }
+      const [hi, lo] = better(x, y) ? [x, y] : [y, x], site = rd.campus ? `${TEAM[hi].name} campus` : SITE[rd.sites[si++ % rd.sites.length]].name;
+      const r = game(hi, lo, rd.campus ? 1 : 0);
+      games.push({ ri, pos, round: rd.name, date: rd.date, a: hi, b: lo, w: r.w, sa: r.sa, sb: r.sb, site, host: rd.campus ? hi : null });
+      next.push(r.w);
+    }
+    slots = next;
+  });
+  return { seed, elo, rec, drec, crec, log, stand, order, divWin, seeds: place.flatMap(r => r.t), sd, reg, regionNames: place.map(r => r.name), rounds, games, byes, byeSlots, slots0, champ: slots[0] };
+}
+// ---------- 80 Teams, NFL-Style: state and views ----------
+let nstate = null;
+function nInit() {
+  if (nstate) return;
+  let cfg; try { cfg = JSON.parse(localStorage.getItem(NKEY)); } catch (e) { cfg = null; }
+  cfg = nNorm(cfg);
+  nstate = { cfg, tab: "overview", week: 0, team: idOf("Michigan"), sel: null };
+  nstate.sch = nSchedule(cfg); nstate.sim = nSim(nstate.sch, 2027);
+}
+function nApply(keepSeed = true) {
+  nstate.cfg = nNorm(nstate.cfg);
+  try { localStorage.setItem(NKEY, JSON.stringify(nstate.cfg)); } catch (e) { /* private window: settings just don't persist */ }
+  nstate.sch = nSchedule(nstate.cfg); nstate.sim = nSim(nstate.sch, keepSeed ? nstate.sim.seed : 2027);
+  viewNfl();
+}
+const NTABS = [["overview", "Overview"], ["divisions", "Divisions"], ["season", "Season"], ["standings", "Standings"], ["bracket", "Bracket"], ["schedule", "Schedules"]];
+function viewNfl(tab) {
+  nInit(); nstate.tab = tab || nstate.tab;
+  const c = nstate.cfg;
+  $("#rail").hidden = false;
+  $("#tabs").innerHTML = NTABS.map(([k, l]) => `<button role="tab" aria-selected="${k === nstate.tab}" data-ntab="${k}">${l}</button>`).join("");
+  $("#sub").textContent = `80 Teams, NFL-Style: 4 conferences, 20 divisions of four, a ${4 * c.pp}-team playoff.`;
+  $("#tally").innerHTML = `<div><b>80</b><span>Teams</span></div><div><b>20</b><span>Divisions</span></div><div><b>${c.games}</b><span>Games</span></div><div><b>${4 * c.pp}</b><span>Playoff</span></div>`;
+  ({ overview: nOverview, divisions: nDivisions, season: nSeason, standings: nStandings, bracket: nBracket, schedule: nSchedView })[nstate.tab]();
+}
+const nSeg = (name, opts, cur) => `<div class="seg" role="group">${Object.entries(opts).map(([k, l]) => `<button data-nset="${name}" data-nval="${k}" aria-pressed="${k === String(cur)}">${esc(l)}</button>`).join("")}</div>`;
+const nControls = () => `<div class="actions"><button class="btn" data-nact="sim">Simulate a new season</button>
+  <label class="small muted">Seed <input id="nSeed" type="number" value="${nstate.sim.seed}" style="width:110px"></label><button class="btn ghost" data-nact="seed">Replay seed</button>
+  <span class="small muted">Champion: ${tn(nstate.sim.champ)}</span></div>`;
+const nDate = (w, wd) => fmtDate(Date.UTC(2027, 10, 27) - 7 * (13 - w) * DAY, wd);
+const nDivOf = t => { const i = nstate.sch.info[t]; return nstate.cfg.confs[i.ci].divs[i.di]; };
+const nCrossOf = (ci, di) => { const p = nstate.sch.cross.pairs.find(([a, b, x, y]) => (a === ci && b === di) || (x === ci && y === di)); return p[0] === ci && p[1] === di ? [p[2], p[3]] : [p[0], p[1]]; };
+function nType(g) {
+  const c = nstate.cfg, I = nstate.sch.info;
+  if (g.kind === "div") return "Division";
+  if (g.kind === "place") return `${c.confs[I[g.a].ci].n} · ${nOrd(I[g.a].p)}-place game`;
+  if (g.kind === "cross") return `Cross-division: ${c.confs[I[g.a].ci].divs[I[g.a].di].n} vs ${c.confs[I[g.b].ci].divs[I[g.b].di].n}`;
+  if (g.kind === "riv") return g.name ? `Rival game: ${g.name}` : "Rival game";
+  if (g.kind === "xplace") return `${nOrd(I[g.a].p)}-place game, ${c.confs[I[g.a].ci].n} vs ${c.confs[I[g.b].ci].n}`;
+  return g.kind === "fcs" ? "FCS" : "Group of Six";
+}
+function nOverview() {
+  const c = nstate.cfg, S = nstate.sch, sim = nstate.sim, ch = sim.champ, cg = sim.games[sim.games.length - 1];
+  const x12 = c.x === "partner" ? "Each team's fiercest rival it doesn't already play (Texas-Oklahoma, Michigan-Ohio State when they're split up), otherwise the closest school left" : c.x === "place" ? "A team that finished in the same place in another conference" : "A home game against a nearby Group of Six school";
+  const rows = [["Division", 3, "Everyone in your division, once"], ["Same place, own conference", 4, "The teams that finished where you did last season (1st, 2nd, 3rd or 4th) in the conference's other four divisions"],
+    ["Cross-division", 4, "All four teams in one division of another conference, paired so the most rivalries cross"]];
+  if (c.games >= 12) rows.push([NX[c.x], 1, x12]);
+  if (c.games === 13) rows.push(["Group of Six", 1, "A home game against a nearby Group of Six school"]);
+  const pairsTxt = S.cross.pairs.map(([a, b, x, y]) => `${esc(c.confs[a].divs[b].n)}–${esc(c.confs[x].divs[y].n)}`).join(", ");
+  const conf = rows.slice(0, 2).reduce((s, r) => s + r[1], 0) + (c.games >= 12 && c.x === "partner" ? 0 : 0);
+  $("#main").innerHTML = `
+  <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes rebuild the 2027 schedule and re-simulate. <button class="linkbtn" data-nact="reset">Reset to defaults</button></span></div>
+    <div class="opts">
+      <div class="opt"><span class="lab">Draw the divisions</span>${nSeg("draw", { riv: "Rivals together", geo: "Geography only" }, c.draw)}
+        <div class="hint">Rivals together puts the fiercest rivalries in the same division (Michigan-Ohio State, Texas-Oklahoma, Alabama-Auburn), then keeps divisions tight on the map. Picking one redraws all 20 divisions; swap teams on the <a href="#nfl/divisions">Divisions</a> tab.</div></div>
+      <div class="opt"><span class="lab">Games per team</span>${nSeg("games", { 11: "11", 12: "12", 13: "13" }, c.games)}
+        ${c.games >= 12 ? `<span class="lab" style="margin-top:10px">${c.games === 13 ? "12th game" : "Last game"}</span>${nSeg("x", NX, c.x)}` : ""}
+        <div class="hint">${c.games === 11 ? "Division, same-place and cross-division games only." : c.games === 13 ? "The 13th is a home game against a nearby Group of Six school." : ""}</div></div>
+      <div class="opt"><span class="lab">Playoff teams</span>${nSeg("pp", NPLAY, c.pp)}
+        <div class="hint">${c.pp} per conference.</div>
+        <span class="lab" style="margin-top:10px">Seeding</span>${nSeg("seeding", { div: "Division winners first", record: "By record" }, c.seeding)}
+        <div class="hint">${c.seeding === "div" ? "Like the NFL: division winners take the top seeds, wild cards fill the rest." : "The best records in each conference, division winners or not."}${c.pp === 6 ? " Seeds 1 and 2 get a bye." : ""}</div></div>
+      <div class="opt"><span class="lab">National semifinals</span>${nSeg("semis", { host: "Better team hosts", neutral: "At bowls" }, c.semis)}
+        <div class="hint">Every conference round is at the higher seed's stadium, like the NFL. The national championship is at a neutral site.</div></div>
+    </div></section>
+  <div class="grid2">
+    <section class="card"><h2>How it works</h2>
+      <p class="small">Eighty programs (the 68 power programs and the 12 best Group of Six programs) in four conferences: ${c.confs.map(x => esc(x.n)).join(", ")}. Each has five divisions of four. Last season's finish (the final 2026 ranking) sets each team's place in its division, and that place sets part of the schedule, like the NFL.</p>
+      <div class="tw"><table><thead><tr><th>Games</th><th class="n">#</th><th>Against</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r[0])}</td><td class="n">${r[1]}</td><td class="small">${r[2]}</td></tr>`).join("")}</tbody></table></div>
+      <p class="small">That's ${conf} conference games plus ${c.games - conf} outside the conference. This year's cross-division pairings: ${pairsTxt}. The biggest rivalries go on the last Saturday, Nov 27, and division games fill the late season. No conference title games: the division races decide the seeds, ${4 * c.pp} teams play off inside their conferences (the higher seed hosts), the four conference champions meet in the national semifinals Jan 1, and the title game is Jan 10.</p>
+      ${S.warn.length ? `<div class="warn small">${S.warn.map(w => `<div>${esc(w)}</div>`).join("")}</div>` : ""}</section>
+    <section class="card champ" style="text-align:center"><h2>National champion</h2>${logo(ch).replace('loading="lazy"', "")}<div class="name">${esc(TEAM[ch].name)}</div>
+      <div class="muted">${sim.rec[ch].w}-${sim.rec[ch].l} · ${esc(sim.reg[ch])} seed ${sim.sd[ch]}</div>
+      <p class="small muted">Beat ${esc(TEAM[cg.w === cg.a ? cg.b : cg.a].name)} ${Math.max(cg.sa, cg.sb)}-${Math.min(cg.sa, cg.sb)}</p>
+      <a class="btn" href="#nfl/bracket" style="text-decoration:none">See the bracket</a></section>
+  </div>`;
+}
+const nMarble = t => `<button class="mb${nstate.sel === t ? " sel" : ""}" data-nid="${t}" title="${esc(TEAM[t].name)} · Elo ${Math.round(TEAM[t].elo)} · 2026: ${esc(TEAM[t].conf)}" aria-label="${esc(TEAM[t].name)}" style="border-color:#${TEAM[t].c1 || "888"};background-image:url(logos/${t}.png);cursor:pointer"></button>`;
+function nDivisions() {
+  const c = nstate.cfg, S = nstate.sch, sel = nstate.sel;
+  const board = c.confs.map((cf, ci) => `<section class="mconf" style="--cc:${MCOL[ci]}"><div class="mh"><input data-nren="${ci}" value="${esc(cf.n)}" maxlength="28" aria-label="Conference name"></div>
+    <div class="ndvs">${cf.divs.map((d, di) => {
+      const [xc, xd] = nCrossOf(ci, di), M = [...d.t].sort((a, b) => S.info[a].p - S.info[b].p); let far = 0; M.forEach(a => M.forEach(b => far = Math.max(far, tmiles(a, b))));
+      return `<div class="ndv"><input class="mdvn" data-ndren="${ci}.${di}" value="${esc(d.n)}" maxlength="24" aria-label="Division name"><div class="mm">${M.map(nMarble).join("")}</div>
+        <div class="small">${M.map(t => esc(TEAM[t].name)).join(", ")}</div><div class="small muted">Plays the ${esc(c.confs[xc].divs[xd].n)} (${esc(c.confs[xc].n)}) · longest trip ${fmt(far)} mi</div></div>`;
+    }).join("")}</div></section>`).join("");
+  $("#main").innerHTML = `<div class="actions"><span class="small muted">Draw the divisions:</span>${nSeg("draw", { riv: "Rivals together", geo: "Geography only" }, c.draw)}<button class="btn ghost" data-nact="redraw">Re-draw</button></div>
+    <p class="muted small">${sel ? `<b>${esc(TEAM[sel].name)}</b> picked: tap another team to swap them. Tap it again to put it down.` : "Tap a team, then tap another to swap them; divisions stay at four. Tap a name to rename it. Teams are listed in last season's order, which sets the same-place games."} Every change rebuilds the schedule and re-simulates.</p>
+    <div class="nboard">${board}</div>`;
+}
+function nSeason() {
+  const S = nstate.sch, sim = nstate.sim, wk = nstate.week;
+  const card = (a, b, sa, sb, type, site) => `<div class="g"><div class="row ${sa > sb ? "win" : ""}">${tn(a)}<span class="num">${sa}</span></div><div class="row ${sa > sb ? "" : "win"}">${tn(b)}<span class="num">${sb}</span></div><div class="meta"><span>${esc(type)}</span><span>${esc(site)}</span></div></div>`;
+  const btns = Array.from({ length: S.W }, (_, w) => `<button class="btn ${w === wk ? "" : "ghost"}" data-nwk="${w}" style="padding:5px 9px">${w + 1}</button>`).join("");
+  const ord = { riv: 0, cross: 1, xplace: 1, place: 2, div: 3, g6: 4, fcs: 5 };
+  const L = sim.log.filter(x => x.wk === wk).sort((x, y) => ord[x.g.kind] - ord[y.g.kind]);
+  $("#main").innerHTML = `${nControls()}<div class="actions">${btns}</div><h2>Week ${wk + 1} <span class="muted small">${nDate(wk, true)}${wk === S.last ? " · Rivalry week" : ""}</span></h2><div class="games">${L.map(x => card(x.a, x.b, x.sa, x.sb, nType(x.g), `at ${TEAM[x.a].name}`)).join("")}</div>`;
+}
+function nStandings() {
+  const c = nstate.cfg, sim = nstate.sim;
+  const row = t => `<tr class="click" data-nteam="${t}"><td>${tn(t)}</td><td class="n">${sim.rec[t].w}-${sim.rec[t].l}</td><td class="n">${sim.drec[t].w}-${sim.drec[t].l}</td><td class="n">${sim.crec[t].w}-${sim.crec[t].l}</td><td class="n">${sim.seeds.includes(t) ? sim.sd[t] : ""}</td></tr>`;
+  $("#main").innerHTML = `${nControls()}<p class="muted small">Ties break like the NFL: head-to-head, then division record, conference record, then rating. Tap a team for its schedule.</p>` + c.confs.map((cf, ci) => `<section class="card" style="margin-bottom:14px;border-top:4px solid ${MCOL[ci]}"><h2>${esc(cf.n)}</h2>
+    <div class="ndvs">${cf.divs.map((d, di) => `<div><h3 style="margin:8px 0 4px">${esc(d.n)}</h3><div class="tw"><table><thead><tr><th>Team</th><th class="n">W-L</th><th class="n">Div</th><th class="n">Conf</th><th class="n">Seed</th></tr></thead><tbody>${sim.stand[ci][di].map(row).join("")}</tbody></table></div></div>`).join("")}</div></section>`).join("");
+}
+function nBracket() {
+  const c = nstate.cfg, sim = nstate.sim;
+  const rows = sim.seeds.map(t => `<tr class="click" data-nteam="${t}"><td class="n">${esc(sim.reg[t])} ${sim.sd[t]}</td><td>${tn(t)}</td><td>${esc(nDivOf(t).n)}${sim.divWin.has(t) ? ' <span class="chip">Division winner</span>' : ' <span class="chip soon">Wild card</span>'}</td><td class="n">${sim.rec[t].w}-${sim.rec[t].l}</td></tr>`).join("");
+  $("#main").innerHTML = `${nControls()}${classicBracket(sim, sim.rounds)}
+    <p class="muted small">Each quarter is one conference; its champion reaches the national semifinals. Bold = winner. ${c.pp === 6 ? "Seeds 1 and 2 have byes and start in the second column. " : ""}The higher seed hosts every conference round${c.semis === "host" ? ", and the team with the better record hosts the national semifinal" : ""}; the championship is at a neutral site.</p>
+    <h3>The field</h3><div class="tw"><table><thead><tr><th class="n">Seed</th><th>Team</th><th>Division</th><th class="n">Record</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function nSchedView() {
+  const c = nstate.cfg, S = nstate.sch, sim = nstate.sim, id = nstate.team, I = S.info[id], d = nDivOf(id), [xc, xd] = nCrossOf(I.ci, I.di), rows = [];
+  for (let w = 0; w < S.W; w++) {
+    const x = sim.log.find(q => q.wk === w && (q.a === id || q.b === id));
+    if (!x) { rows.push(`<tr><td class="n">${w + 1}</td><td class="nw">${nDate(w)}</td><td class="muted">Open date</td><td></td><td></td><td></td></tr>`); continue; }
+    const me = x.a === id; rows.push(schedRow(w + 1, nDate(w), me ? "vs" : "@", me ? x.b : x.a, "", nType(x.g), me ? x.sa : x.sb, me ? x.sb : x.sa, me ? x.ra : x.rb));
+  }
+  sim.games.filter(q => q.a === id || q.b === id).forEach(q => { const me = q.a === id; rows.push(schedRow("—", fmtDate(q.date), q.host && q.host !== id ? "@" : "vs", me ? q.b : q.a, q.host ? "" : q.site, `Playoff: ${q.round}`, me ? q.sa : q.sb, me ? q.sb : q.sa, "")); });
+  const p = S.partner[id];
+  $("#main").innerHTML = `${nControls()}
+    <div class="actions"><select id="nTeamPick" aria-label="Team">${[...S.F].sort((a, b) => TEAM[a].name.localeCompare(TEAM[b].name)).map(x => `<option value="${x}" ${x === id ? "selected" : ""}>${esc(TEAM[x].name)}</option>`).join("")}</select></div>
+    <div class="grid2"><section class="card"><h2>${tn(id)}</h2>
+      <p class="muted small" style="margin:4px 0 10px">${esc(TEAM[id].stadium)} · ${esc(TEAM[id].city)} · 2026: ${esc(TEAM[id].conf)} · 2027 preseason Elo ${TEAM[id].elo}</p>
+      <table><tbody><tr><td>Division</td><td>${esc(d.n)}, ${esc(c.confs[I.ci].n)} · ${nOrd(I.p)} last season</td></tr>
+        <tr><td>Division mates</td><td class="small">${d.t.filter(x => x !== id).map(x => esc(TEAM[x].name)).join(", ")}</td></tr>
+        <tr><td>Cross-division</td><td class="small">The ${esc(c.confs[xc].divs[xd].n)} (${esc(c.confs[xc].n)}): ${c.confs[xc].divs[xd].t.map(x => esc(TEAM[x].name)).join(", ")}</td></tr>
+        ${p ? `<tr><td>${c.x === "partner" ? "Rival game" : "Same-place game"}</td><td>${tn(p)}</td></tr>` : ""}
+        <tr><td>Record</td><td class="n">${sim.rec[id].w}-${sim.rec[id].l} (${sim.drec[id].w}-${sim.drec[id].l} division, ${sim.crec[id].w}-${sim.crec[id].l} conference)</td></tr>
+        <tr><td>Playoff</td><td class="n">${sim.seeds.includes(id) ? `${esc(sim.reg[id])} seed ${sim.sd[id]}${sim.byes.includes(id) ? " (bye)" : ""}` : "Missed"}</td></tr></tbody></table></section>
+      <section class="card"><h2>Season</h2><div class="tw"><table><thead><tr><th class="n">Wk</th><th>Date</th><th>Opponent</th><th>Type</th><th>Result</th><th class="n">Record</th></tr></thead><tbody>${rows.join("")}</tbody></table></div></section></div>`;
+}
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-ntab],[data-nact],[data-nset],[data-nwk],[data-nid],[data-nteam]"); if (!t) return;
+  if (t.dataset.ntab) { location.hash = "#nfl/" + t.dataset.ntab; return; }
+  const c = nstate.cfg;
+  if (t.dataset.nwk != null) { nstate.week = +t.dataset.nwk; nSeason(); return; }
+  if (t.dataset.nteam) { nstate.team = t.dataset.nteam; location.hash = "#nfl/schedule"; return; }
+  if (t.dataset.nid) {
+    const id = t.dataset.nid, s = nstate.sel;
+    if (!s) { nstate.sel = id; nDivisions(); return; }
+    nstate.sel = null;
+    if (s !== id) { const A = nDivOf(s).t, B = nDivOf(id).t; A[A.indexOf(s)] = id; B[B.indexOf(id)] = s; nApply(); return; }
+    nDivisions(); return;
+  }
+  if (t.dataset.nset) {
+    const k = t.dataset.nset, v = t.dataset.nval;
+    c[k] = ["games", "pp"].includes(k) ? +v : v;
+    if (k === "draw") c.confs = nDraw(v);
+    nApply(); return;
+  }
+  const act = t.dataset.nact;
+  if (act === "sim") { nstate.sim = nSim(nstate.sch, (Math.random() * 1e9) | 0); viewNfl(); }
+  if (act === "seed") { const v = parseInt($("#nSeed").value, 10); if (Number.isFinite(v)) { nstate.sim = nSim(nstate.sch, v); viewNfl(); } }
+  if (act === "redraw") { c.confs = nDraw(c.draw); nApply(); }
+  if (act === "reset") { nstate.cfg = nNorm({}); nApply(false); }
+});
+document.addEventListener("change", e => {
+  const t = e.target; if (!nstate) return;
+  if (t.id === "nTeamPick") { nstate.team = t.value; nSchedView(); return; }
+  if (t.dataset.nren != null) { const v = t.value.trim(); if (v) { nstate.cfg.confs[+t.dataset.nren].n = v; nApply(); } return; }
+  if (t.dataset.ndren != null) { const [ci, di] = t.dataset.ndren.split(".").map(Number), v = t.value.trim(); if (v) { nstate.cfg.confs[ci].divs[di].n = v; nApply(); } return; }
+});
+
 function route() {
   const [page, tab] = location.hash.replace(/^#/, "").split("/");
   if (page === "independent") viewIndependent(TABS.some(t => t[0] === tab) ? tab : "overview");
+  else if (page === "nfl") viewNfl(NTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (MSCN[page]) { mScenario(page); viewMega(MTABS.some(t => t[0] === tab) ? tab : "overview"); }
   else viewHome();
   window.scrollTo(0, 0);
