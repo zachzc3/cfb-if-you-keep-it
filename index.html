@@ -1299,16 +1299,53 @@ function megaPreset(n) {
   rest.forEach(t => { if (!of[t]) { const k = confs.map(c => c.k).sort((a, b) => cnt[a] - cnt[b])[0]; of[t] = k; cnt[k]++; } });
   return { confs, of, ag: n >= 2 ? [{ a: "c1", b: "c2", n: 1, pair: "rank" }] : [] };
 }
-// Geographic split: east and west halves by longitude; pods split each half north and south.
+// Geographic split: equal-sized groups that keep each group's schools as close together as possible
+// (balanced k-means on real distances, tried from many starting points), then named by compass direction.
 function mSplit(ids, s) {
   const out = {};
-  if (s === "none") return out;
-  const byLon = [...ids].sort((a, b) => TEAM[b].lon - TEAM[a].lon), h = Math.ceil(byLon.length / 2);
-  [byLon.slice(0, h), byLon.slice(h)].forEach((half, hi) => {
-    if (s === "div") { half.forEach(t => out[t] = hi); return; }
-    const byLat = [...half].sort((a, b) => TEAM[b].lat - TEAM[a].lat), q = Math.ceil(byLat.length / 2);
-    byLat.forEach((t, j) => out[t] = hi * 2 + (j < q ? 0 : 1));
-  });
+  if (s === "none" || !ids.length) return out;
+  const k = s === "div" ? 2 : 4, n = ids.length, P = ids.map(t => [TEAM[t].lat, TEAM[t].lon]);
+  const d = (p, c) => miles(p[0], p[1], c[0], c[1]), cap = j => Math.floor(n / k) + (j < n % k ? 1 : 0);
+  const mean = (as, j, cen) => { const m = P.filter((_, i) => as[i] === j); return m.length ? [m.reduce((a, p) => a + p[0], 0) / m.length, m.reduce((a, p) => a + p[1], 0) / m.length] : cen[j]; };
+  const solve = cen0 => {
+    let cen = cen0, as = [];
+    for (let it = 0; it < 30; it++) {
+      const cnt = Array(k).fill(0), pairs = [];
+      as = Array(n).fill(-1);
+      P.forEach((p, i) => cen.forEach((c, j) => pairs.push([d(p, c), i, j])));
+      pairs.sort((x, y) => x[0] - y[0]).forEach(([, i, j]) => { if (as[i] < 0 && cnt[j] < cap(j)) { as[i] = j; cnt[j]++; } });
+      for (let imp = true, g = 0; imp && g < 50; g++) {   // swap two schools whenever both end up nearer their group
+        imp = false;
+        for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (as[i] !== as[j]) {
+          const dl = d(P[i], cen[as[j]]) + d(P[j], cen[as[i]]) - d(P[i], cen[as[i]]) - d(P[j], cen[as[j]]);
+          if (dl < -1e-6) { const x = as[i]; as[i] = as[j]; as[j] = x; imp = true; }
+        }
+      }
+      const nc = cen.map((_, j) => mean(as, j, cen));
+      if (nc.every((c, j) => d(c, cen[j]) < 0.5)) break;
+      cen = nc;
+    }
+    return { as, cen, cost: P.reduce((a, p, i) => a + d(p, cen[as[i]]), 0) };
+  };
+  let best = null;
+  for (let s0 = 0; s0 < Math.min(n, 24); s0++) {   // farthest-point starts from each school
+    const cen = [P[s0]];
+    while (cen.length < k) { let bi = 0, bd = -1; P.forEach((p, i) => { const m = Math.min(...cen.map(c => d(p, c))); if (m > bd) { bd = m; bi = i; } }); cen.push(P[bi]); }
+    const r = solve(cen);
+    if (!best || r.cost < best.cost - 1e-6) best = r;
+  }
+  // name the groups: divisions east/west; pods by the compass direction from the conference's center
+  const C = [P.reduce((a, p) => a + p[0], 0) / n, P.reduce((a, p) => a + p[1], 0) / n], cl = Math.cos(C[0] * Math.PI / 180);
+  const vec = c => { const x = (c[1] - C[1]) * cl, y = c[0] - C[0], m = Math.hypot(x, y) || 1; return [x / m, y / m]; };
+  let lab = [0, 1, 2, 3].slice(0, k);
+  if (k === 2) lab = best.cen[0][1] >= best.cen[1][1] ? [0, 1] : [1, 0];   // MDIV.div = East, West
+  else {
+    const dirs = [[1, 1], [1, -1], [-1, 1], [-1, -1]], V = best.cen.map(vec);   // MDIV.pod = Northeast, Southeast, Northwest, Southwest
+    let bs = -Infinity;
+    const perm = (a, l) => { if (l === k) { const sc = a.reduce((t, li, j) => t + V[j][0] * dirs[li][0] + V[j][1] * dirs[li][1], 0); if (sc > bs) { bs = sc; lab = a.slice(); } return; } for (let i = l; i < k; i++) { [a[l], a[i]] = [a[i], a[l]]; perm(a, l + 1); [a[l], a[i]] = [a[i], a[l]]; } };
+    perm([0, 1, 2, 3], 0);
+  }
+  ids.forEach((t, i) => out[t] = lab[best.as[i]]);
   return out;
 }
 // Every team has a division and a pod; a team new to a conference joins the smallest nearby one.
@@ -1330,6 +1367,7 @@ function mNorm(c) {
   if (!c || c.v !== 1) c = MSC.fresh();
   c = { ...MDEF(), ...c };
   c.dv = { div: {}, pod: {}, ...(c.dv || {}) };
+  if (c.geo !== 2) { c.dv = { div: {}, pod: {} }; c.geo = 2; }   // divisions and pods drawn before the geographic clustering get redrawn once
   c.dn = c.dn && typeof c.dn === "object" ? c.dn : {};
   c.out = [...new Set(Array.isArray(c.out) ? c.out : [])].filter(t => BASE.includes(t));
   c.add = [...new Set(Array.isArray(c.add) ? c.add : [])].filter(t => G6IDS.includes(t));
