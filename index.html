@@ -88,6 +88,13 @@ select, input[type=number] { border: 1px solid var(--line); background: var(--su
 .mconf .mx { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 18px; line-height: 1; padding: 0 4px; }
 .nboard { display: grid; grid-template-columns: 1fr; gap: 12px; }
 .ndvs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 8px; }
+.ntg { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 4px 18px; }
+.ntms { display: flex; flex-direction: column; }
+.ntm { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+.ntm:hover { background: var(--bg); }
+.ntm img { width: 18px; height: 18px; object-fit: contain; }
+.ntm .nm { flex: 1; min-width: 0; }
+.ntm:not(.on) { opacity: .55; }
 .nst { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 18px; }
 @media (max-width: 1000px) { .nst { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .nst { grid-template-columns: 1fr; } }
@@ -809,7 +816,7 @@ const SCENARIOS = [
   { id: "mega", live: true, title: "Mega Conferences", tag: "Drag and drop", d: "Drag all 68 power programs into two, three or four super conferences. Turn on two divisions or four geographic pods, protect rivals across divisions and outside the conference, add conference challenges, then simulate." },
   { id: "super", live: true, title: "Two Superconferences", tag: "Big Ten 24, SEC 20", d: "The Big Ten grows to 24 with Notre Dame, Miami, Stanford, Cal, Virginia and North Carolina; the SEC to 20 with Clemson, Georgia Tech, Florida State and NC State. The ACC rebuilds from the American and Sun Belt, and the Big 12 and Pac-12 carry on. Pods, rivals, title games and the playoff all work like Mega Conferences." },
   { id: "eighty", live: true, title: "80 Teams, 8 Conferences", tag: "Prestige draft", d: "The 68 power programs and the 12 best Group of Six programs in eight conferences of ten, each built around one of the eight biggest names and balanced on prestige. Seven conference games, recommended conference challenges, and a guaranteed rival every year: Texas-Oklahoma, Michigan-Ohio State, Notre Dame-USC." },
-  { id: "nfl", live: true, title: "80 Teams, NFL-Style", tag: "20 divisions of 4", d: "Four conferences of five four-team divisions, with rivals in the same division. Like the NFL, last season's finish sets part of the schedule: three division games, four against the teams that finished in your place across the conference, four against a division from another conference, and a rival game. The higher seed hosts the playoff." },
+  { id: "nfl", live: true, title: "80 Teams, NFL-Style", tag: "Divisions of 3 to 8", d: "Four conferences of divisions (3 to 8 teams each), with rivals in the same division, and a field you can grow from 80 to 100. Like the NFL, last season's finish sets part of the schedule: division games, games against the teams that finished in your place across the conference, a division from another conference, and a rival game. The higher seed hosts the playoff." },
   { id: "pcsa2032", title: "2032 Under the PCSA", tag: "Projection", d: "If the Protect College Sports Act becomes law: 19-team caps, the $700 million rule and what the map looks like in 2032." },
 ];
 function viewHome() {
@@ -2292,11 +2299,30 @@ const NREG = [["Northwest", 46.5, -121], ["Bay", 37.6, -122], ["Pacific", 34, -1
   ["Lone Star", 30.5, -97], ["Red River", 34.5, -97.5], ["Plains", 39, -97], ["Ozark", 36, -93], ["Bayou", 31, -91.5], ["Gulf", 31, -87.5], ["Delta", 34, -89.5],
   ["Heartland", 41.5, -93], ["Lakes", 43.5, -88.5], ["Great Lakes", 42, -84], ["Ohio Valley", 39.5, -84.5], ["Bluegrass", 37.5, -85.5], ["Volunteer", 35.6, -85],
   ["Peach", 33, -83.5], ["Sunshine", 28, -82], ["Palmetto", 34, -81], ["Piedmont", 36, -79.5], ["Tidewater", 37.5, -77], ["Appalachian", 38.6, -80.5],
-  ["Keystone", 40.6, -77.5], ["Empire", 42.8, -75.5], ["New England", 42.3, -71.5], ["Chesapeake", 39, -76.5], ["Mountain", 40.7, -111.8], ["Prairie", 44, -97]];
+  ["Keystone", 40.6, -77.5], ["Empire", 42.8, -75.5], ["New England", 42.3, -71.5], ["Chesapeake", 39, -76.5], ["Mountain", 40.7, -111.8], ["Prairie", 44, -97],
+  ["Lowcountry", 32.8, -80], ["Panhandle", 30.5, -86], ["Cascade", 45.5, -122.5], ["Sierra", 39, -120], ["Big Bend", 30, -103], ["Gateway", 38.6, -90.2],
+  ["Cumberland", 36.2, -86.8], ["Hill Country", 30.3, -98.5], ["Coastal", 36, -76.5], ["Mid-Atlantic", 40, -75.2], ["Gulf Coast", 29.8, -95.4], ["Great Plains", 41, -100]];
 const NPLAY = { 2: "8", 4: "16", 6: "24", 8: "32" };
 const NX = { partner: "Rival game", place: "Same place, another conference", g6: "Group of Six" };
 const field80 = () => { const val = t => mPrest(t) + (TEAM[t].elo - 1300) / 10; return BASE.concat([...G6IDS].sort((a, b) => val(b) - val(a)).slice(0, 12)); };
-const nOrd = n => ["1st", "2nd", "3rd", "4th"][n];
+const nOrd = n => ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th"][n];
+// the field: the 68 power programs (minus any dropped) plus Group of Six programs, ranked by prestige plus current rating
+const nVal = t => mPrest(t) + (TEAM[t].elo - 1300) / 10;
+const nG6Rank = () => [...G6IDS].sort((a, b) => nVal(b) - nVal(a));
+const nField = c => BASE.filter(t => !c.out.includes(t)).concat(c.add);
+const nDivCount = (N, ds) => ds === 8 ? Math.ceil(N / 8) : Math.floor(N / ds);   // divisions of ds (a few ds + 1); 8 is the cap, so a few 7s instead
+const NMIN = 48, NMAX = 100;
+const nEvens = ds => { const out = []; for (let m = NMIN; m <= NMAX; m++) if (m % (4 * ds) === 0) out.push(m); return out; };   // fields that split into 4 equal conferences of equal divisions
+function nResize(c, N) {   // grow with the best Group of Six programs not in yet; shrink from the bottom of the Group of Six, then the power teams
+  const F = new Set(nField(c));
+  for (const t of nG6Rank()) { if (F.size >= N) break; if (!F.has(t)) { c.add.push(t); F.add(t); } }
+  for (const t of BASE) { if (F.size >= N) break; if (!F.has(t)) { c.out.splice(c.out.indexOf(t), 1); F.add(t); } }
+  while (F.size > N) {
+    const g = [...c.add].sort((a, b) => nVal(a) - nVal(b))[0];
+    if (g) { c.add.splice(c.add.indexOf(g), 1); F.delete(g); continue; }
+    const pw = BASE.filter(t => F.has(t)).sort((a, b) => nVal(a) - nVal(b))[0]; c.out.push(pw); F.delete(pw);
+  }
+}
 const nPerms = n => { const out = []; (function pr(a, l) { if (l === a.length) { out.push(a.slice()); return; } for (let i = l; i < a.length; i++) { [a[l], a[i]] = [a[i], a[l]]; pr(a, l + 1); [a[l], a[i]] = [a[i], a[l]]; } })([...Array(n).keys()], 0); return out; };
 // Split items into groups of `size`, maximizing the summed pair score inside groups: balanced k-means start, then swaps, with restarts.
 function nGroup(items, sizes, ps, pos, seed) {
@@ -2330,8 +2356,8 @@ function nGroup(items, sizes, ps, pos, seed) {
   return Array.from({ length: k }, (_, j) => items.filter((_, i) => best[i] === j));
 }
 const nSizes = (n, k) => Array.from({ length: k }, (_, j) => Math.floor(n / k) + (j < n % k ? 1 : 0));   // as even as possible
-function nDraw(mode, ds = 4) {
-  const F = field80(), D = Math.floor(F.length / ds), RW = mode === "geo" ? 0 : NRW, ll = t => [TEAM[t].lat, TEAM[t].lon];
+function nDraw(mode, ds = 4, F = field80()) {
+  const D = nDivCount(F.length, ds), RW = mode === "geo" ? 0 : NRW, ll = t => [TEAM[t].lat, TEAM[t].lon];
   const ps = (a, b) => { const m = tmiles(a, b); return RW * rivW(a, b) - m * (1 + m / 500); };   // long trips cost more than their miles
   const divs = nGroup(F, nSizes(F.length, D).reverse(), (i, j) => ps(F[i], F[j]), i => ll(F[i]), 4242);
   const dc = divs.map(mCen), dsc = (i, j) => { let s = 0; divs[i].forEach(a => divs[j].forEach(b => s += ps(a, b))); return s; };
@@ -2343,7 +2369,7 @@ function nDraw(mode, ds = 4) {
   // division names: each takes the nearest regional name still free
   const dn = [], used = new Set();
   NREG.flatMap(([nm, la, lo]) => dc.map((c, j) => [miles(la, lo, c[0], c[1]), nm, j])).sort((a, b) => a[0] - b[0]).forEach(([, nm, j]) => { if (!dn[j] && !used.has(nm)) { dn[j] = nm; used.add(nm); } });
-  return confs.map((m, j) => ({ n: NCONF[bestP[j]], divs: m.sort((a, b) => dc[a][1] - dc[b][1]).map(i => ({ n: dn[i], t: divs[i] })) })).sort((a, b) => NCONF.indexOf(a.n) - NCONF.indexOf(b.n));
+  return confs.map((m, j) => ({ n: NCONF[bestP[j]], divs: m.sort((a, b) => dc[a][1] - dc[b][1]).map(i => ({ n: dn[i] || "Division " + (i + 1), t: divs[i] })) })).sort((a, b) => NCONF.indexOf(a.n) - NCONF.indexOf(b.n));
 }
 const NDEF = { games: 12, x: "partner", pp: 6, seeding: "div", semis: "host", draw: "riv", ds: 4 };
 function nNorm(c) {
@@ -2356,9 +2382,13 @@ function nNorm(c) {
   if (c.semis !== "neutral") c.semis = "host";
   if (c.draw !== "geo") c.draw = "riv";
   if (!(c.ds >= 3 && c.ds <= 8)) c.ds = 4;
+  if (!Array.isArray(c.add) || !Array.isArray(c.out)) { c.add = field80().slice(BASE.length); c.out = []; }
+  c.add = [...new Set(c.add.filter(t => G6IDS.includes(t)))]; c.out = [...new Set(c.out.filter(t => BASE.includes(t)))];
+  const F = nField(c), FS = new Set(F);
+  if (F.length < NMIN || F.length > NMAX) { c.add = field80().slice(BASE.length); c.out = []; return nNorm(c); }
   const ids = Array.isArray(c.confs) ? c.confs.flatMap(x => (x.divs || []).flatMap(d => d.t || [])) : [];
-  const ok = Array.isArray(c.confs) && c.confs.length === 4 && c.confs.every(x => x.divs && x.divs.length >= 1 && x.divs.every(d => d.t && d.t.length >= 3 && d.t.length <= 8)) && new Set(ids).size === 80 && ids.every(t => TEAM[t]);
-  if (!ok) c.confs = nDraw(c.draw, c.ds);
+  const ok = Array.isArray(c.confs) && c.confs.length === 4 && c.confs.every(x => x.divs && x.divs.length >= 1 && x.divs.every(d => d.t && d.t.length >= 3 && d.t.length <= 8)) && ids.length === F.length && new Set(ids).size === F.length && ids.every(t => FS.has(t));
+  if (!ok) c.confs = nDraw(c.draw, c.ds, F);
   return c;
 }
 // pair everyone up (score: higher is better, null = not allowed); greedy, then repair leftovers by breaking up a weak pair
@@ -2577,16 +2607,17 @@ function nApply(keepSeed = true) {
   nstate.sch = nSchedule(nstate.cfg); nstate.sim = nSim(nstate.sch, keepSeed ? nstate.sim.seed : 2027);
   viewNfl();
 }
-const NTABS = [["overview", "Overview"], ["divisions", "Divisions"], ["season", "Season"], ["standings", "Standings"], ["bracket", "Bracket"], ["schedule", "Schedules"]];
+const NTABS = [["overview", "Overview"], ["divisions", "Divisions"], ["teams", "Teams"], ["season", "Season"], ["standings", "Standings"], ["bracket", "Bracket"], ["schedule", "Schedules"]];
 function viewNfl(tab) {
   nInit(); nstate.tab = tab || nstate.tab;
   const c = nstate.cfg;
   $("#rail").hidden = false;
   $("#tabs").innerHTML = NTABS.map(([k, l]) => `<button role="tab" aria-selected="${k === nstate.tab}" data-ntab="${k}">${l}</button>`).join("");
   const nd = c.confs.reduce((s2, x) => s2 + x.divs.length, 0), sz = c.confs.flatMap(x => x.divs.map(d => d.t.length)), lo = Math.min(...sz), hi = Math.max(...sz);
-  $("#sub").textContent = `80 Teams, NFL-Style: 4 conferences, ${nd} divisions of ${lo === hi ? lo : lo + "-" + hi} teams, a ${4 * c.pp}-team playoff.`;
-  $("#tally").innerHTML = `<div><b>80</b><span>Teams</span></div><div><b>${nd}</b><span>Divisions</span></div><div><b>${c.games}</b><span>Games</span></div><div><b>${4 * c.pp}</b><span>Playoff</span></div>`;
-  ({ overview: nOverview, divisions: nDivisions, season: nSeason, standings: nStandings, bracket: nBracket, schedule: nSchedView })[nstate.tab]();
+  const NF = c.confs.reduce((s2, x) => s2 + x.divs.reduce((s3, d) => s3 + d.t.length, 0), 0);
+  $("#sub").textContent = `NFL-Style: ${NF} teams, 4 conferences, ${nd} divisions of ${lo === hi ? lo : lo + "-" + hi} teams, a ${4 * c.pp}-team playoff.`;
+  $("#tally").innerHTML = `<div><b>${NF}</b><span>Teams</span></div><div><b>${nd}</b><span>Divisions</span></div><div><b>${c.games}</b><span>Games</span></div><div><b>${4 * c.pp}</b><span>Playoff</span></div>`;
+  ({ overview: nOverview, divisions: nDivisions, teams: nTeamsView, season: nSeason, standings: nStandings, bracket: nBracket, schedule: nSchedView })[nstate.tab]();
 }
 const nSeg = (name, opts, cur) => `<div class="seg" role="group">${Object.entries(opts).map(([k, l]) => `<button data-nset="${name}" data-nval="${k}" aria-pressed="${k === String(cur)}">${esc(l)}</button>`).join("")}</div>`;
 const nControls = () => `<div class="actions"><button class="btn" data-nact="sim">Simulate a new season</button>
@@ -2622,7 +2653,11 @@ function nOverview() {
   <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes rebuild the 2027 schedule and re-simulate. <button class="linkbtn" data-nact="reset">Reset to defaults</button></span></div>
     <div class="opts">
       <div class="opt"><span class="lab">Teams per division</span>${nSeg("ds", { 3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8" }, c.ds)}
-        <div class="hint">${(() => { const D = Math.floor(80 / c.ds), r = 80 % c.ds; return `${D} divisions${r ? `: ${D - r} of ${c.ds} and ${r} of ${c.ds + 1}` : ` of ${c.ds}`}, ${nSizes(D, 4).join(", ")} to a conference.`; })()} Picking one redraws the field.</div>
+        <div class="hint">${(() => { const N = S.F.length, D = nDivCount(N, c.ds), sz = nSizes(N, D), lo = Math.min(...sz), hi = Math.max(...sz), cpc = nSizes(D, 4), even = lo === hi && cpc[0] === cpc[3];
+          const ev = nEvens(c.ds);
+          return `${N} teams: ${D} divisions of ${lo === hi ? lo : `${lo}-${hi}`}, ${cpc.join(", ")} to a conference.${even ? " Everything splits evenly." : ev.length ? ` For equal divisions and conferences: ${ev.map(m => `<button class="linkbtn" data-nact="even" data-nn="${m}">${m} teams</button>`).join(" · ")}.` : ""}`; })()} Picking a size redraws the divisions.</div>
+        <span class="lab" style="margin-top:10px">Teams</span><select data-nsize aria-label="Number of teams">${Array.from({ length: NMAX - 80 + 1 }, (_, i) => 80 + i).concat(S.F.length < 80 ? [S.F.length] : []).sort((a, b) => a - b).map(m => `<option value="${m}" ${m === S.F.length ? "selected" : ""}>${m}${nEvens(c.ds).includes(m) ? " (even)" : ""}</option>`).join("")}</select>
+        <div class="hint">More teams add the next-best Group of Six programs (prestige plus rating); pick exactly who's in on the <a href="#nfl/teams">Teams</a> tab.</div>
         <span class="lab" style="margin-top:10px">Draw the divisions</span>${nSeg("draw", { riv: "Rivals together", geo: "Geography only" }, c.draw)}
         <div class="hint">Rivals together puts the fiercest rivalries in the same division (Michigan-Ohio State, Texas-Oklahoma, Alabama-Auburn), then keeps divisions tight on the map. Picking one redraws every division; swap or move teams on the <a href="#nfl/divisions">Divisions</a> tab.</div></div>
       <div class="opt"><span class="lab">Games per team</span>${nSeg("games", { 11: "11", 12: "12", 13: "13" }, c.games)}
@@ -2637,7 +2672,7 @@ function nOverview() {
     </div></section>
   <div class="grid2">
     <section class="card"><h2>How it works</h2>
-      <p class="small">Eighty programs (the 68 power programs and the 12 best Group of Six programs) in four conferences: ${c.confs.map(x => `${esc(x.n)} (${x.divs.length} divisions)`).join(", ")}. Last season's finish (the final 2026 ranking) sets each team's place in its division, and that place sets part of the schedule, like the NFL.</p>
+      <p class="small">${S.F.length} programs (${BASE.length - c.out.length} power programs and ${c.add.length} from the Group of Six; see the <a href="#nfl/teams">Teams</a> tab) in four conferences: ${c.confs.map(x => `${esc(x.n)} (${x.divs.length} divisions)`).join(", ")}. Last season's finish (the final 2026 ranking) sets each team's place in its division, and that place sets part of the schedule, like the NFL.</p>
       <div class="tw"><table><thead><tr><th>Games</th><th class="n">#</th><th>Against</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r[0])}</td><td class="n" style="white-space:nowrap">${r[1]}</td><td class="small">${r[2]}</td></tr>`).join("")}</tbody></table></div>
       <p class="small">That's ${conf} conference games and ${c.games - confHi === c.games - Math.min(...S.F.map(t => cntK[t].conf || 0)) ? c.games - confHi : `${c.games - confHi}-${c.games - Math.min(...S.F.map(t => cntK[t].conf || 0))}`} outside the conference. This year's cross-division pairings: ${pairsTxt || "none"}. The biggest rivalries go on the last Saturday, Nov 27, and division games fill the late season. No conference title games: the division races decide the seeds, ${4 * c.pp} teams play off inside their conferences (the higher seed hosts), the four conference champions meet in the national semifinals Jan 1, and the title game is Jan 10.</p>
       ${S.warn.length ? `<div class="warn small">${S.warn.map(w => `<div>${esc(w)}</div>`).join("")}</div>` : ""}</section>
@@ -2660,6 +2695,26 @@ function nDivisions() {
   $("#main").innerHTML = `<div class="actions"><span class="small muted">Teams per division:</span>${nSeg("ds", { 3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8" }, c.ds)}<span class="small muted">Draw:</span>${nSeg("draw", { riv: "Rivals together", geo: "Geography only" }, c.draw)}<button class="btn ghost" data-nact="redraw">Re-draw</button></div>
     <p class="muted small">${sel ? `<b>${esc(TEAM[sel].name)}</b> picked: tap another team to swap them, or “Move here” on a division (divisions stay between 3 and 8 teams). Tap it again to put it down.` : "Tap a team, then tap another to swap them, or move it to another division; divisions can have 3 to 8 teams. Tap a name to rename it. Teams are listed in last season's order, which sets the same-place games."} Every change rebuilds the schedule and re-simulates.</p>
     <div class="nboard">${board}</div>`;
+}
+function nTeamsView() {
+  const c = nstate.cfg, P = nstate.pend || (nstate.pend = { add: new Set(c.add), out: new Set(c.out) });
+  const inF = t => BASE.includes(t) ? !P.out.has(t) : P.add.has(t), n = BASE.length - P.out.size + P.add.size;
+  const same = (x, y) => x.size === y.length && y.every(v => x.has(v)), changed = !same(P.add, c.add) || !same(P.out, c.out);
+  const ok = n >= NMIN && n <= NMAX, ev = nEvens(c.ds);
+  const msg = !ok ? `The field needs ${NMIN} to ${NMAX} teams.` : changed ? `Ready: ${n} teams. Apply to redraw the divisions.` : "";
+  const rk = {}; nG6Rank().forEach((t, i) => rk[t] = i + 1);
+  const row = t => `<label class="ntm${inF(t) ? " on" : ""}"><input type="checkbox" data-nfield="${t}" ${inF(t) ? "checked" : ""}>${logo(t)}<span class="nm">${esc(TEAM[t].name)}</span><span class="muted small">${Math.round(mPrest(t))} · ${TEAM[t].elo}</span></label>`;
+  const groups = (ids, by) => { const g = {}; ids.forEach(t => { const k = TEAM[t].conf.replace(" (FBS)", ""); (g[k] = g[k] || []).push(t); }); return Object.entries(g).sort((a, b) => b[1].length - a[1].length).map(([k, L]) => `<div><h3 style="margin:10px 0 4px">${esc(k)} <span class="muted small">${L.filter(inF).length}/${L.length}</span></h3><div class="ntms">${L.sort(by).map(row).join("")}</div></div>`).join(""); };
+  const fills = Array.from({ length: NMAX - 80 + 1 }, (_, i) => 80 + i);
+  $("#main").innerHTML = `<p class="lead">Who's in. Tick or untick any program, then apply: the divisions are redrawn around the new field. Numbers are prestige (AP poll history and titles) and 2027 preseason Elo.</p>
+    <div class="actions"><b>${n} teams</b>${P.add.size ? `<span class="chip">${P.add.size} Group of Six</span>` : ""}${P.out.size ? `<span class="chip">−${P.out.size} power dropped</span>` : ""}
+      <button class="btn" data-nact="fapply" ${ok && changed ? "" : "disabled"}>Apply</button>${changed ? `<button class="btn ghost" data-nact="fundo">Undo</button>` : ""}
+      <span class="small muted">Fill to</span><select id="nFill" aria-label="Fill to">${fills.map(m => `<option value="${m}" ${m === Math.max(80, Math.min(NMAX, n)) ? "selected" : ""}>${m}${ev.includes(m) ? " (even)" : ""}</option>`).join("")}</select><button class="btn ghost" data-nact="ffill">with the best Group of Six</button>
+      <button class="linkbtn" data-nact="f80">Back to the original 80</button>
+      <span class="small ${ok ? "muted" : "bad"}">${esc(msg)}</span></div>
+    <p class="small muted">With ${c.ds}-team divisions, ${ev.length ? ev.join(", ") + " teams split" : "no field from 48 to 100 splits"} evenly into four conferences of equal divisions.</p>
+    <section class="card" style="margin-bottom:14px"><h2>Power programs <span class="muted small">${BASE.filter(inF).length}/${BASE.length}</span></h2><div class="ntg">${groups(BASE, (a, b) => nVal(b) - nVal(a))}</div></section>
+    <section class="card"><h2>Group of Six <span class="muted small">${G6IDS.filter(inF).length} in · next up: ${nG6Rank().filter(t => !inF(t)).slice(0, 5).map(t => esc(TEAM[t].name)).join(", ")}</span></h2><div class="ntg">${groups(G6IDS, (a, b) => rk[a] - rk[b])}</div></section>`;
 }
 function nSeason() {
   const S = nstate.sch, sim = nstate.sim, wk = nstate.week;
@@ -2724,18 +2779,25 @@ document.addEventListener("click", e => {
   if (t.dataset.nset) {
     const k = t.dataset.nset, v = t.dataset.nval;
     c[k] = ["games", "pp", "ds"].includes(k) ? +v : v;
-    if (k === "draw" || k === "ds") c.confs = nDraw(c.draw, c.ds);
+    if (k === "draw" || k === "ds") c.confs = null;
     nApply(); return;
   }
   const act = t.dataset.nact;
   if (act === "sim") { nstate.sim = nSim(nstate.sch, (Math.random() * 1e9) | 0); viewNfl(); }
   if (act === "seed") { const v = parseInt($("#nSeed").value, 10); if (Number.isFinite(v)) { nstate.sim = nSim(nstate.sch, v); viewNfl(); } }
-  if (act === "redraw") { c.confs = nDraw(c.draw, c.ds); nApply(); }
+  if (act === "redraw") { c.confs = null; nApply(); }
+  if (act === "even") { nResize(c, +t.dataset.nn); c.confs = null; nstate.pend = null; nApply(); }
+  if (act === "fapply") { const P = nstate.pend; if (P) { c.add = [...P.add]; c.out = [...P.out]; } nstate.pend = null; c.confs = null; nApply(); }
+  if (act === "fundo") { nstate.pend = null; nTeamsView(); }
+  if (act === "f80") { nstate.pend = { add: new Set(field80().slice(BASE.length)), out: new Set() }; nTeamsView(); }
+  if (act === "ffill") { const P = nstate.pend, tmp = { add: [...P.add], out: [...P.out] }; nResize(tmp, +$("#nFill").value); nstate.pend = { add: new Set(tmp.add), out: new Set(tmp.out) }; nTeamsView(); }
   if (act === "reset") { nstate.cfg = nNorm({}); nApply(false); }
 });
 document.addEventListener("change", e => {
   const t = e.target; if (!nstate) return;
   if (t.id === "nTeamPick") { nstate.team = t.value; nSchedView(); return; }
+  if (t.dataset.nfield) { const id = t.dataset.nfield, P = nstate.pend, set = BASE.includes(id) ? P.out : P.add; set.has(id) ? set.delete(id) : set.add(id); nTeamsView(); return; }
+  if (t.dataset.nsize != null) { const c = nstate.cfg; nResize(c, +t.value); c.confs = null; nstate.pend = null; nApply(); return; }
   if (t.dataset.nren != null) { const v = t.value.trim(); if (v) { nstate.cfg.confs[+t.dataset.nren].n = v; nApply(); } return; }
   if (t.dataset.ndren != null) { const [ci, di] = t.dataset.ndren.split(".").map(Number), v = t.value.trim(); if (v) { nstate.cfg.confs[ci].divs[di].n = v; nApply(); } return; }
 });
