@@ -365,6 +365,14 @@ os.makedirs(os.path.join(OUT, "data"), exist_ok=True)
 with open(os.path.join(OUT, "data", "independent.js"), "w", encoding="utf-8") as f:
     f.write("// Built by scripts/build_independent.py from the Cross-Era Simulator's data. Do not edit by hand.\n")
     f.write("window.IND = " + json.dumps(out, separators=(",", ":"), ensure_ascii=False) + ";\n")
+# stamp the data file's hash into index.html's script tag, so browsers don't pair a new page with a cached old data file
+import hashlib, re
+with open(os.path.join(OUT, "data", "independent.js"), "rb") as f: VER = hashlib.sha1(f.read()).hexdigest()[:10]
+idx = os.path.join(OUT, "index.html")
+if os.path.exists(idx):
+    with open(idx, encoding="utf-8") as f: page = f.read()
+    page = re.sub(r'src="data/independent\.js(\?v=[0-9a-f]*)?"', f'src="data/independent.js?v={VER}"', page)
+    with open(idx, "w", encoding="utf-8", newline="") as f: f.write(page)
 os.makedirs(os.path.join(OUT, "logos"), exist_ok=True)
 for t in IDS + [g["id"] for g in G6] + [f["id"] for f in FCSL if f["logo"]]:
     srcl = os.path.join(SRC, "logos", f"{t}.png")
