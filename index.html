@@ -95,6 +95,8 @@ select, input[type=number] { border: 1px solid var(--line); background: var(--su
 .ntm img { width: 18px; height: 18px; object-fit: contain; }
 .ntm .nm { flex: 1; min-width: 0; }
 .ntm:not(.on) { opacity: .55; }
+.champline { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); }
+.champline .team { color: var(--ink); }
 .ncs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 @media (max-width: 900px) { .ncs { grid-template-columns: 1fr; } }
 .ncs td, .ncs th { white-space: nowrap; }
@@ -937,7 +939,7 @@ function simControls() {
     <button class="btn" data-act="sim">Simulate a new season</button>
     <label class="small muted">Seed <input type="number" id="seed" value="${state.sim.seed}" style="width:110px"></label>
     <button class="btn ghost" data-act="seed">Replay seed</button>
-    <span class="muted small">Champion: ${tn(state.sim.champ)}</span>
+    <span class="champline">Champion: ${tn(state.sim.champ)}</span>
   </div>`;
 }
 // the record sits inside the team's line, centered with the logo and name
@@ -1894,7 +1896,7 @@ const mSeg = (name, opts, cur) => `<div class="seg" role="group">${Object.entrie
 const mSelect = (name, vals, cur, lab) => `<select data-mset="${name}" aria-label="${esc(lab)}">${vals.map(([v, l]) => `<option value="${v}" ${String(v) === String(cur) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
 const mControls = () => `<div class="actions"><button class="btn" data-mact="sim">Simulate a new season</button>
   <label class="small muted">Seed <input id="mSeed" type="number" value="${mstate.sim.seed}" style="width:110px"></label><button class="btn ghost" data-mact="seed">Replay seed</button>
-  <span class="small muted">Champion: ${tn(mstate.sim.champ)}</span></div>`;
+  <span class="champline">Champion: ${tn(mstate.sim.champ)}</span></div>`;
 const mWk = w => w + 15 - mstate.sch.W;   // the last Saturday (Nov 27) is always Week 14
 const mDate = (w, wd) => fmtDate(Date.UTC(2027, 10, 27) - 7 * (mstate.sch.W - 1 - w) * DAY, wd);
 const mCol = k => MCOL[Math.max(0, mstate.cfg.confs.findIndex(c => c.k === k)) % MCOL.length];
@@ -2658,7 +2660,7 @@ const nNonLeague = () => NV.K === 2 ? "Non-league" : "Group of Six";
 const nSeg = (name, opts, cur) => `<div class="seg" role="group">${Object.entries(opts).map(([k, l]) => `<button data-nset="${name}" data-nval="${k}" aria-pressed="${k === String(cur)}">${esc(l)}</button>`).join("")}</div>`;
 const nControls = () => `<div class="actions"><button class="btn" data-nact="sim">Simulate a new season</button>
   <label class="small muted">Seed <input id="nSeed" type="number" value="${nstate.sim.seed}" style="width:110px"></label><button class="btn ghost" data-nact="seed">Replay seed</button>
-  <span class="small muted">Champion: ${tn(nstate.sim.champ)}</span></div>`;
+  <span class="champline">Champion: ${tn(nstate.sim.champ)}</span></div>`;
 const nDate = (w, wd) => fmtDate(Date.UTC(2027, 10, 27) - 7 * (13 - w) * DAY, wd);
 const nDivOf = t => { const i = nstate.sch.info[t]; return nstate.cfg.confs[i.ci].divs[i.di]; };
 const nCrossOf = (ci, di) => { const p = nstate.sch.cross.pairs.find(([a, b, x, y]) => (a === ci && b === di) || (x === ci && y === di)); if (!p) return null; return p[0] === ci && p[1] === di ? [p[2], p[3]] : [p[0], p[1]]; };
@@ -3047,7 +3049,7 @@ function viewG6(tab) {
 const gSeg = (name, opts, cur) => `<div class="seg" role="group">${Object.entries(opts).map(([k, l]) => `<button data-gset="${name}" data-gval="${k}" aria-pressed="${k === String(cur)}">${esc(l)}</button>`).join("")}</div>`;
 const gControls = () => `<div class="actions"><button class="btn" data-gact="sim">Simulate a new season</button>
   <label class="small muted">Seed <input id="gSeed" type="number" value="${gstate.sim.seed}" style="width:110px"></label><button class="btn ghost" data-gact="seed">Replay seed</button>
-  <span class="small muted">Champion: ${tn(gstate.sim.champ)}</span></div>`;
+  <span class="champline">Champion: ${tn(gstate.sim.champ)}</span></div>`;
 const gDate = w => fmtDate(gstate.sch.cal.start + 7 * DAY * w);
 function gType(g) {
   if (g.kind === "conf") return `${GSHORT[gConf(g.a)]} game`;
