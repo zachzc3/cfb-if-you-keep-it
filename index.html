@@ -943,10 +943,10 @@ function season() {
     <div class="tw"><table><thead><tr><th class="n">#</th><th>Team</th><th class="n">Record</th><th class="n">IPR</th><th class="n">IPR rank</th><th class="n">Record rank</th><th class="n">Index</th><th>Playoff</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 // A printed-style bracket: one line per team, lines joined in pairs, left half reading in, right half mirrored, title in the middle.
-function classicBracket(S) {
-  const rounds = state.sch.rounds, R = rounds.length, P = 1 << R, half = P / 2, seedOf = {};
+function classicBracket(S, rounds = state.sch.rounds) {
+  const R = rounds.length, P = 1 << R, half = P / 2, seedOf = {};
   S.seeds.forEach((id, i) => seedOf[id] = i + 1);
-  const colW = R >= 6 ? 120 : R === 5 ? 132 : 150, centerW = 210, rowH = 32, pairGap = 10, top = 48;   // rows leave room for two-line names
+  const colW = rounds.length >= 6 ? 120 : rounds.length === 5 ? 132 : 150, centerW = 210, rowH = 32, pairGap = 10, top = 48;   // rows leave room for two-line names
   const W = 2 * R * colW + centerW;
   const ys = [Array.from({ length: half }, (_, i) => top + rowH + i * rowH + Math.floor(i / 2) * pairGap)];
   for (let c = 1; c < R; c++) ys.push(Array.from({ length: half >> c }, (_, j) => (ys[c - 1][2 * j] + ys[c - 1][2 * j + 1]) / 2));
@@ -1318,7 +1318,7 @@ function mNorm(c) {
   if (!MPLAY.includes(+c.playoff)) c.playoff = 12; c.playoff = +c.playoff;
   while (c.playoff > MF.length && c.playoff > 4) c.playoff = MPLAY[MPLAY.indexOf(c.playoff) - 1];
   if (!MDIV[c.struct]) c.struct = "pod";
-  if (!["div", "bracket", "top2", "none"].includes(c.ccg)) c.ccg = "div";
+  if (!["div", "bracket", "top2", "none", "nochamp"].includes(c.ccg)) c.ccg = "div";
   if (!MSEMI[c.semi]) c.semi = "seed";
   if (c.ncp !== "off") c.ncp = "on";
   mEnsureDivs(c);
@@ -1552,6 +1552,7 @@ function megaSim(SCH, seed) {
   mc.confs.forEach(c => {
     const M = SCH.mem[c.k]; if (!M.length) return;
     const st = sortSt(M); stand[c.k] = st;
+    if (mc.ccg === "nochamp") return;   // no title game and no champion: the playoff is the only title
     let pair = null, how = "";
     const pw = mc.struct === "pod" ? MDIV.pod.map((_, i) => st.find(t => SCH.dvOf(t) === i)) : [];
     if (mc.ccg === "bracket" && pw.length === 4 && pw.every(Boolean)) {   // the four pod winners: semifinals on campus Dec 4, final Dec 11
@@ -1575,28 +1576,28 @@ function megaSim(SCH, seed) {
   [...MF].sort((x, y) => op(y) - op(x) || rec[x].l - rec[y].l || elo[y] - elo[x]).forEach((t, i) => rR[t] = i + 1);
   const order = [...MF].sort((x, y) => (eR[x] + rR[x]) - (eR[y] + rR[y]) || eR[x] - eR[y]);
   const N = mc.playoff, champSet = new Set(Object.values(champs)), field = order.slice(0, N), autoIn = [];
-  if (mc.auto === "on") order.filter(t => champSet.has(t) && !field.includes(t)).forEach(t => {
+  if (mc.auto === "on" && mc.ccg !== "nochamp") order.filter(t => champSet.has(t) && !field.includes(t)).forEach(t => {
     for (let i = field.length - 1; i >= 0; i--) if (!champSet.has(field[i])) { field.splice(i, 1); field.push(t); autoIn.push(t); return; }
   });
   let seeds = field.sort((x, y) => order.indexOf(x) - order.indexOf(y));
-  if (mc.auto === "on" && mc.seeding === "champs") seeds = seeds.filter(t => champSet.has(t)).concat(seeds.filter(t => !champSet.has(t)));
+  if (mc.auto === "on" && mc.ccg !== "nochamp" && mc.seeding === "champs") seeds = seeds.filter(t => champSet.has(t)).concat(seeds.filter(t => !champSet.has(t)));
   const rounds = mRounds(N, ccgs.some(g => g.date === MCCG2)), P = 1 << rounds.length, seedNo = id => seeds.indexOf(id) + 1;
   let slots = seedOrder(P).map(s => s <= N ? seeds[s - 1] : null);
-  const games = [], byes = [];
+  const slots0 = slots.slice(), games = [], byes = [], byeSlots = [];
   rounds.forEach((rd, ri) => {
     const next = []; let si = 0;
     for (let k = 0; k < slots.length; k += 2) {
-      const x = slots[k], y = slots[k + 1];
-      if (!x || !y) { next.push(x || y); if (ri === 0 && (x || y)) byes.push(x || y); continue; }
+      const x = slots[k], y = slots[k + 1], pos = k / 2;
+      if (!x || !y) { next.push(x || y); if (ri === 0 && (x || y)) { byes.push(x || y); byeSlots.push({ pos, team: x || y }); } continue; }
       const [hi, lo] = seedNo(x) < seedNo(y) ? [x, y] : [y, x];
       const site = rd.campus ? `${TEAM[hi].name} campus` : SITE[rd.sites[si++ % rd.sites.length]].name;
       const r = game(hi, lo, rd.campus ? 1 : 0);
-      games.push({ ri, round: rd.name, date: rd.date, a: hi, b: lo, w: r.w, sa: r.sa, sb: r.sb, site, host: rd.campus ? hi : null });
+      games.push({ ri, pos, round: rd.name, date: rd.date, a: hi, b: lo, w: r.w, sa: r.sa, sb: r.sb, site, host: rd.campus ? hi : null });
       next.push(r.w);
     }
     slots = next;
   });
-  return { seed, elo, rec, crec, log, stand, ccgs, champs, champSet, order, eR, rR, seeds, autoIn, rounds, games, byes, champ: slots[0] };
+  return { seed, elo, rec, crec, log, stand, ccgs, champs, champSet, order, eR, rR, seeds, autoIn, rounds, games, byes, byeSlots, slots0, champ: slots[0] };
 }
 
 // ---------- Mega Conferences: state and views ----------
@@ -1659,20 +1660,20 @@ function mSetup() {
         <label class="tog">${mSelect("xr", [0, 1, 2, 3].map(x => [x, x]), c.xr, "Protected conference rivals")} per team ${c.struct === "none" ? "in the conference" : `outside the ${c.struct === "pod" ? "pod" : "division"}`}</label>
         <label class="tog" style="margin-top:6px">${mSelect("nc", [0, 1, 2].map(x => [x, x]), c.nc, "Non-conference rivals")} non-conference rival${c.nc === 1 ? "" : "s"} per team</label>
         <div class="hint">Picked by rivalry intensity from the KnowRivalry fan survey; choose your own on the <a href="#mega/rivals">Rivals</a> tab.</div>
-        <span class="lab" style="margin-top:12px">Title game</span>${mSeg("ccg", { div: c.struct === "pod" ? "2 pod winners" : "Division winners", ...(c.struct === "pod" ? { bracket: "Pod bracket" } : {}), top2: "Top two", none: "None" }, c.ccg)}
+        <span class="lab" style="margin-top:12px">Title game</span>${mSeg("ccg", { div: c.struct === "pod" ? "2 pod winners" : "Division winners", ...(c.struct === "pod" ? { bracket: "Pod bracket" } : {}), top2: "Top two", none: "None (1st place wins)", nochamp: "No champion" }, c.ccg)}
         ${c.ccg === "bracket" && c.struct === "pod" ? `<label class="tog" style="margin-top:8px">Semifinals ${mSelect("semi", Object.entries(MSEMI).map(([k, v]) => [k, v[0]]), c.semi, "Semifinal pairings")}</label>` : ""}
-        <div class="hint">${c.ccg === "bracket" ? (c.struct === "pod" ? `All four pod winners: semifinals at the higher seed Dec 4, the final Dec 11 at a neutral site${c.semi === "seed" ? ", seeded by conference record" : ", the same pods meeting every year"}. ${c.playoff >= 24 ? "The playoff's first round moves to Dec 18." : ""}` : "Pod bracket needs 4 pods, so the top two meet.") : c.ccg === "div" ? (c.struct === "none" ? "No divisions, so the top two meet." : c.struct === "pod" ? "The two best pod winners meet." : "The division winners meet.") : c.ccg === "top2" ? "The top two in the standings meet, rematch or not." : "First place is the champion."}</div></div>
+        <div class="hint">${c.ccg === "nochamp" ? "No title games and no conference champions: standings are just standings, and every playoff spot is an at-large bid." : c.ccg === "bracket" ? (c.struct === "pod" ? `All four pod winners: semifinals at the higher seed Dec 4, the final Dec 11 at a neutral site${c.semi === "seed" ? ", seeded by conference record" : ", the same pods meeting every year"}. ${c.playoff >= 24 ? "The playoff's first round moves to Dec 18." : ""}` : "Pod bracket needs 4 pods, so the top two meet.") : c.ccg === "div" ? (c.struct === "none" ? "No divisions, so the top two meet." : c.struct === "pod" ? "The two best pod winners meet." : "The division winners meet.") : c.ccg === "top2" ? "The top two in the standings meet, rematch or not." : "First place is the champion."}</div></div>
       <div class="opt"><span class="lab">Playoff</span>
         <label class="tog">${mSelect("playoff", MPLAY.map(x => [x, x + " teams"]), c.playoff, "Playoff size")}</label>
-        <span class="lab" style="margin-top:12px">Automatic bids</span>${mSeg("auto", { on: "Conference champions", off: "None" }, c.auto)}
-        ${c.auto === "on" ? `<span class="lab" style="margin-top:12px">Seeding</span>${mSeg("seeding", { straight: "By ranking", champs: "Champions first" }, c.seeding)}` : ""}</div>
+        ${c.ccg === "nochamp" ? `<div class="hint" style="margin-top:12px">No automatic bids: there are no conference champions.</div>` : `<span class="lab" style="margin-top:12px">Automatic bids</span>${mSeg("auto", { on: "Conference champions", off: "None" }, c.auto)}`}
+        ${c.auto === "on" && c.ccg !== "nochamp" ? `<span class="lab" style="margin-top:12px">Seeding</span>${mSeg("seeding", { straight: "By ranking", champs: "Champions first" }, c.seeding)}` : ""}</div>
     </div>
     ${mstate.sch.warn.length ? `<div class="warn small" style="margin-top:12px">${mstate.sch.warn.map(w => `<div>${esc(w)}</div>`).join("")}</div>` : ""}
   </section>`;
 }
 function mOverview() {
   const c = mstate.cfg, S = mstate.sch, sim = mstate.sim;
-  const champs = c.confs.filter(x => S.mem[x.k].length).map(x => {
+  const champs = c.confs.filter(x => S.mem[x.k].length && sim.champs[x.k]).map(x => {
     const t = sim.champs[x.k], g = sim.ccgs.find(q => q.conf === x.k && q.rd === "Championship");
     return `<tr class="click" data-mteam="${t}"><td><b>${esc(x.n)}</b></td><td>${tn(t)}</td><td class="n">${sim.rec[t].w}-${sim.rec[t].l}</td><td class="small muted">${g ? `Beat ${esc(TEAM[g.w === g.a ? g.b : g.a].name)} ${Math.max(g.sa, g.sb)}-${Math.min(g.sa, g.sb)}` : "No title game"}</td><td class="n">${sim.seeds.includes(t) ? "Seed " + (sim.seeds.indexOf(t) + 1) : "Out"}</td></tr>`;
   }).join("");
@@ -1684,14 +1685,14 @@ function mOverview() {
         Each team plays ${c.cg} conference games: ${c.struct !== "none" ? `everyone in its ${unitTxt}, ` : ""}${c.xr ? `${c.xr} protected rival${c.xr > 1 ? "s" : ""}${c.struct !== "none" ? ` from other ${unitTxt}s` : ""}, ` : ""}and a rotation through the rest.
         ${c.ncp === "off" ? `There are no non-conference power games: the rest of the schedule is Group of Six${c.fcs === "on" ? " and FCS" : ""} schools. ` : ""}${c.nc && c.ncp !== "off" ? `Up to ${c.nc} non-conference rival${c.nc > 1 ? "s are" : " is"} kept every year (Georgia-Georgia Tech, Clemson-South Carolina when they're split up). ` : ""}
         ${c.ag.length && c.ncp !== "off" ? `${c.ag.length} scheduling agreement${c.ag.length > 1 ? "s" : ""} (<a href="#mega/agreements">Agreements</a>) add${c.ag.length > 1 ? "" : "s"} a challenge Saturday. ` : ""}
-        The biggest rivalries go on the last Saturday, Nov 27. ${c.ccg === "bracket" && c.struct === "pod" ? "The four pod winners play title-game semifinals Dec 4 and the final Dec 11" : "Title games are Dec 4"}, then a ${c.playoff}-team playoff${c.auto === "on" ? " with automatic bids for conference champions" : ""}.</p>
+        The biggest rivalries go on the last Saturday, Nov 27. ${c.ccg === "nochamp" ? "There are no title games or conference champions" : c.ccg === "bracket" && c.struct === "pod" ? "The four pod winners play title-game semifinals Dec 4 and the final Dec 11" : "Title games are Dec 4"}, then a ${c.playoff}-team playoff${c.auto === "on" && c.ccg !== "nochamp" ? " with automatic bids for conference champions" : ""}.</p>
         <p class="small muted">Ratings: end-of-2026 Elo, regressed a third toward the mean, from the Cross-Era Simulator. Same game model as Everyone's Independent.</p></section>
       <section class="card"><h2>National champion</h2><div class="champ" style="padding:6px">${logo(sim.champ).replace('loading="lazy"', "")}<div class="name">${esc(TEAM[sim.champ].name)}</div>
         <div class="muted">${sim.rec[sim.champ].w}-${sim.rec[sim.champ].l} · ${esc(S.cname(c.of[sim.champ]))} · seed ${sim.seeds.indexOf(sim.champ) + 1}</div></div>
         <div class="actions" style="justify-content:center;margin:10px 0 0"><button class="btn" data-mact="sim">Simulate a new season</button></div></section>
     </div>
-    <h3>Conference champions</h3>
-    <div class="tw"><table><thead><tr><th>Conference</th><th>Champion</th><th class="n">Record</th><th>Title game</th><th class="n">Playoff</th></tr></thead><tbody>${champs}</tbody></table></div>`;
+    ${c.ccg === "nochamp" ? "" : `<h3>Conference champions</h3>
+    <div class="tw"><table><thead><tr><th>Conference</th><th>Champion</th><th class="n">Record</th><th>Title game</th><th class="n">Playoff</th></tr></thead><tbody>${champs}</tbody></table></div>`}`;
 }
 // division colors: each conference's color, lighter and darker for its divisions or pods
 const mHex = (h, t) => { const n = parseInt(h.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255].map(v => Math.round(t >= 0 ? v + (255 - v) * t : v * (1 + t))); return "#" + c.map(v => v.toString(16).padStart(2, "0")).join(""); };
@@ -1836,7 +1837,7 @@ function mSeason() {
   if (wk === "ccg") {
     const two = sim.ccgs.some(g => g.date === MCCG2);
     title = `Conference title games <span class="muted small">${fmtDate(MCCG, true)}${two ? ` semifinals · ${fmtDate(MCCG2, true)} championships` : ""}</span>`;
-    body = sim.ccgs.length ? [...sim.ccgs].sort((x, y) => x.date - y.date).map(g => card(g.a, g.b, g.sa, g.sb, `${S.cname(g.conf)} ${g.rd === "Semifinal" ? "semifinal" : "Championship"}`, g.home ? `at ${TEAM[g.home].name}` : "Neutral site")).join("") : `<p class="muted">No title games: first place wins each conference.</p>`;
+    body = sim.ccgs.length ? [...sim.ccgs].sort((x, y) => x.date - y.date).map(g => card(g.a, g.b, g.sa, g.sb, `${S.cname(g.conf)} ${g.rd === "Semifinal" ? "semifinal" : "Championship"}`, g.home ? `at ${TEAM[g.home].name}` : "Neutral site")).join("") : `<p class="muted">${mstate.cfg.ccg === "nochamp" ? "No title games and no conference champions." : "No title games: first place wins each conference."}</p>`;
   } else {
     const L = sim.log.filter(x => x.wk === wk).sort((x, y) => ({ chal: 0, ncr: 1, conf: 2, g6: 3, fcs: 4 })[x.g.kind] - ({ chal: 0, ncr: 1, conf: 2, g6: 3, fcs: 4 })[y.g.kind]);
     const chal = S.chW.indexOf(wk);
@@ -1861,11 +1862,12 @@ function mStandings() {
     const st = sim.stand[x.k], g = sim.ccgs.find(q => q.conf === x.k && q.rd === "Championship"), semis = sim.ccgs.filter(q => q.conf === x.k && q.rd === "Semifinal");
     const parts = c.struct === "none" ? table(st) : MDIV[c.struct].map((dn, i) => `<h3 style="margin-top:10px">${esc(mDvName(x.k, i))}</h3>` + table(st.filter(t => S.dvOf(t) === i))).join("");
     return `<section class="card" style="margin-bottom:14px;border-top:4px solid ${mCol(x.k)}"><h2>${esc(x.n)}</h2>
-      <p class="small muted" style="margin:0 0 6px">${g ? `Title game: ${esc(TEAM[g.w].name)} beat ${esc(TEAM[g.w === g.a ? g.b : g.a].name)} ${Math.max(g.sa, g.sb)}-${Math.min(g.sa, g.sb)} (${g.how}).` : `Champion: ${esc(TEAM[sim.champs[x.k]].name)}, first in the standings.`}</p>${semis.length ? mPodBracket(x.k) : ""}${parts}</section>`;
+      <p class="small muted" style="margin:0 0 6px">${g ? `Title game: ${esc(TEAM[g.w].name)} beat ${esc(TEAM[g.w === g.a ? g.b : g.a].name)} ${Math.max(g.sa, g.sb)}-${Math.min(g.sa, g.sb)} (${g.how}).` : sim.champs[x.k] ? `Champion: ${esc(TEAM[sim.champs[x.k]].name)}, first in the standings.` : "No conference champion this season."}</p>${semis.length ? mPodBracket(x.k) : ""}${parts}</section>`;
   }).join("");
 }
 function mBracket() {
-  const sim = mstate.sim, seedNo = id => sim.seeds.indexOf(id) + 1;
+  const sim = mstate.sim, seedNo = id => sim.seeds.indexOf(id) + 1, bv = mstate.bview || "classic";
+  const viewSeg = `<div class="actions"><div class="seg" role="group">${[["classic", "Classic bracket"], ["rounds", "By round"]].map(([k, l]) => `<button data-mbview="${k}" aria-pressed="${bv === k}">${l}</button>`).join("")}</div></div>`;
   const side = (id, win, score) => `<div class="s ${win ? "win" : ""}"><span class="team"><span class="seed">${seedNo(id)}</span>${logo(id)}<span>${esc(TEAM[id].name)}</span></span><span class="num">${score}</span></div>`;
   const cols = sim.rounds.map((rd, ri) => {
     const gs = sim.games.filter(g => g.ri === ri).map(g => `<div class="m"><div class="site">${esc(g.site)}</div>${side(g.a, g.w === g.a, g.sa)}${side(g.b, g.w === g.b, g.sb)}</div>`).join("");
@@ -1874,8 +1876,11 @@ function mBracket() {
     return `<div class="round"><h3>${esc(rd.name)}</h3><div class="sub">${fmtDate(rd.date, true)}${rd.campus ? " · higher seed hosts" : ""}</div>${gs}${byes}${champ}</div>`;
   }).join("");
   const c = mstate.cfg, rows = sim.seeds.map((t, i) => `<tr class="click" data-mteam="${t}"><td class="n">${i + 1}</td><td>${tn(t)}</td><td>${esc(mstate.sch.cname(c.of[t]))}${sim.champSet.has(t) ? ' <span class="chip">Champion</span>' : ""}${sim.autoIn.includes(t) ? ' <span class="chip soon">Auto bid</span>' : ""}</td><td class="n">${sim.rec[t].w}-${sim.rec[t].l}</td><td class="n">${sim.order.indexOf(t) + 1}</td></tr>`).join("");
-  $("#main").innerHTML = `${mControls()}<div class="bracket">${cols}</div>
-    <h3>The field</h3><p class="muted small">Ranking = average of power-rating rank and record rank.${c.auto === "on" ? " Conference champions get in automatically" + (c.seeding === "champs" ? " and take the top seeds." : ", seeded where they rank.") : ""}</p>
+  const R = sim.rounds.length, top = bv === "classic" && R >= 2
+    ? classicBracket(sim, sim.rounds) + `<p class="muted small">Bold = winner. Byes start in the second column. ${R >= 4 ? "The left half meets in the Rose Bowl, the right half in the Sugar Bowl." : ""} Scroll sideways on small screens.</p>`
+    : `<div class="bracket">${cols}</div>`;
+  $("#main").innerHTML = `${mControls()}${viewSeg}${top}
+    <h3>The field</h3><p class="muted small">Ranking = average of power-rating rank and record rank.${c.auto === "on" && c.ccg !== "nochamp" ? " Conference champions get in automatically" + (c.seeding === "champs" ? " and take the top seeds." : ", seeded where they rank.") : ""}</p>
     <div class="tw"><table><thead><tr><th class="n">Seed</th><th>Team</th><th>Conference</th><th class="n">Record</th><th class="n">Rank</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 function mSchedule() {
@@ -1919,9 +1924,10 @@ function mDelConf(k) {
   c.confs = others; mApply();
 }
 document.addEventListener("click", e => {
-  const t = e.target.closest("[data-mtab],[data-mact],[data-mwk],[data-mteam],[data-mset][data-mval],[data-mmove],[data-mdelag]");
+  const t = e.target.closest("[data-mtab],[data-mact],[data-mwk],[data-mteam],[data-mset][data-mval],[data-mmove],[data-mdelag],[data-mbview]");
   if (!t || !mstate) return;
   const c = mstate.cfg;
+  if (t.dataset.mbview) { mstate.bview = t.dataset.mbview; mBracket(); return; }
   if (t.dataset.mtab) { location.hash = "#mega/" + t.dataset.mtab; return; }
   if (t.dataset.mwk !== undefined) { mstate.week = t.dataset.mwk === "ccg" ? "ccg" : +t.dataset.mwk; mSeason(); return; }
   if (t.dataset.mteam) { mstate.team = t.dataset.mteam; location.hash = "#mega/schedule"; return; }
