@@ -512,10 +512,11 @@ function buildSchedule(cfg, attempt = 0) {
   openers.forEach(o => { if (o.wk >= 0) o.wk += OFF; });   // a 14-game season puts an extra week in front; the Thursday kickoff stays first
   const openerWk = {}; openers.forEach(o => { openerWk[o.a] = o.wk; openerWk[o.b] = o.wk; });
   const taken = new Set(openers.map(o => pairKey(o.a, o.b)));   // pairs already meeting before the main weeks
-  // The Presidents Cup is always its two teams' first game: any week before it (Week 0 of a 14-game season) is a bye for them
-  const pcG = openers.find(o => o.site === "Presidents Cup"), pcT = pcG ? [pcG.a, pcG.b] : [], preWk = pcG ? MAIN.filter(w => w < pcG.wk) : [];
+  // The Thursday Presidents Cup is its two teams' Week 0 game, so they're off that first Saturday
+  const pcG = openers.find(o => o.site === "Presidents Cup"), pcT = pcG ? [pcG.a, pcG.b] : [], preWk = pcG ? MAIN.filter(w => w === 0) : [];
   // More power games in the opening weeks when there's no room later: the nearest team that isn't a rival or already an opponent
   const busyE = {}; IDS.forEach(t => busyE[t] = new Set([openerWk[t]]));
+  pcT.forEach(t => busyE[t].add(0));   // when Week 0 is an opening week (seasons of 13 games or fewer)
   const early = [], pen = (a, b) => (isRival(a, b) || taken.has(pairKey(a, b)) ? 1e6 : 0) + (PLAYED26.has(pairKey(a, b)) ? 300 : 0);
   const nearest = (a, left) => { let j = 0, bd = Infinity; left.forEach((b, i) => { const d = tmiles(a, b) + pen(a, b); if (d < bd) { bd = d; j = i; } }); return left.splice(j, 1)[0]; };
   const addEarly = (w, a, b) => { early.push({ wk: w, a, b, type: "Early-season" }); busyE[a].add(w); busyE[b].add(w); taken.add(pairKey(a, b)); };
