@@ -1,11 +1,11 @@
-"""Build data/independent.js: the "Everyone's Independent" scenario.
+"""Build data/independent.js: the "Everyone's Independent" scenario's data.
 
 Usage: python scripts/build_independent.py <cfb-cross-era-sim dir> [out_dir]
 
 Reads team names, colors, home stadiums, 2026 conferences and end-of-2026 Elo from the
-Cross-Era Simulator's data, then designs a 2027 football schedule in which all 68 power
-programs are independent: openers, a Group of Six game, up to three protected rivals,
-regional games and three Swiss Weeks whose opponents the site pairs during the simulation.
+Cross-Era Simulator's data; picks the default protected rivals (real rivalries, up to three
+per team); fits the game model to real 2015-2025 results; and lists the opening-week and bowl
+sites. The site builds each season's schedule in the browser from the scenario settings.
 Needs PuLP (pip install pulp).
 """
 import sys, os, json, math, shutil, itertools, collections, datetime as dt
@@ -64,7 +64,10 @@ RIVALRIES = [
 SITES = {
     "Presidents Cup": ("Presidents Cup", "Northwest Stadium", "Landover, MD", 38.9076, -76.8645, True),
     "Ireland Classic": ("Ireland Classic", "Aviva Stadium", "Dublin, Ireland", 53.3352, -6.2286, False),
-    "London Game": ("London Game", "Tottenham Hotspur Stadium", "London, England", 51.6042, -0.0662, False),
+    "Union Jack Classic": ("Union Jack Classic", "Tottenham Hotspur Stadium", "London, England", 51.6042, -0.0662, False),
+    "Vegas Kickoff Classic": ("Vegas Kickoff Classic", "Allegiant Stadium", "Las Vegas, NV", 36.0909, -115.1833, True),
+    "Texas Kickoff": ("Texas Kickoff", "NRG Stadium", "Houston, TX", 29.6847, -95.4107, True),
+    "Duke's Mayo Classic": ("Duke's Mayo Classic", "Bank of America Stadium", "Charlotte, NC", 35.2258, -80.8528, True),
     "Aflac Kickoff": ("Aflac Kickoff", "Mercedes-Benz Stadium", "Atlanta, GA", 33.7554, -84.4008, True),
     "Citrus": ("Citrus Bowl", "Camping World Stadium", "Orlando, FL", 28.5392, -81.4029, False),
     "ReliaQuest": ("ReliaQuest Bowl", "Raymond James Stadium", "Tampa, FL", 27.9759, -82.5033, True),
@@ -221,119 +224,19 @@ m += pulp.lpSum(RIV[key(*e)][0] ** 2 * z[e] for e in cand)
 solve(m, "protected")
 PROT = [e for e in cand if z[e].value() > 0.5]
 NPROT = {t: sum(1 for e in PROT if t in e) for t in IDS}
-
-# ---------- 2. regional games: fill to 7 fixed games with near, similar-strength opponents ----------
 PK = {key(*e) for e in PROT}
-E = [e for e in itertools.combinations(IDS, 2) if key(*e) not in PK]
-m = pulp.LpProblem("regional", pulp.LpMinimize)
-x = {e: pulp.LpVariable(f"r{k}", cat="Binary") for k, e in enumerate(E)}
-for t in IDS: m += pulp.lpSum(x[e] for e in E if t in e) == 7 - NPROT[t]
-m += pulp.lpSum((D[e] + 1.2 * abs(T[e[0]]["elo"] - T[e[1]]["elo"]) - 150 * RIV.get(key(*e), (0,))[0]) * x[e] for e in E)
-solve(m, "regional")
-FIXED = [(a, b, "Protected rival") for a, b in PROT] + [(a, b, "Regional") for a, b in E if x[(a, b)].value() > 0.5]
-
-# ---------- 3. home sites: 3-4 home among the fixed games; Swiss home slots bring every team to 5 home in Weeks 3-13 ----------
-m = pulp.LpProblem("home", pulp.LpMinimize)
-h = {(a, b): pulp.LpVariable(f"h{k}", cat="Binary") for k, (a, b, _) in enumerate(FIXED)}
-FH = {t: pulp.lpSum(h[(a, b)] if a == t else 1 - h[(a, b)] for a, b, _ in FIXED if t in (a, b)) for t in IDS}
-SW = [10, 11, 12]
-s = {(t, w): pulp.LpVariable(f"s{t}_{w}", cat="Binary") for t in IDS for w in SW}
-for t in IDS:
-    m += FH[t] >= 3; m += FH[t] <= 4
-    m += pulp.lpSum(s[t, w] for w in SW) == 5 - FH[t]
-for w in SW: m += pulp.lpSum(s[t, w] for t in IDS) == len(IDS) // 2
-m += 0
-solve(m, "home")
-GAMES = [((a, b) if h[(a, b)].value() > 0.5 else (b, a)) + (ty,) for a, b, ty in FIXED]   # (home, away, type)
-SWISSHOME = {t: [w for w in SW if s[t, w].value() > 0.5] for t in IDS}
-
-# ---------- 4. Week 13 pairs every team, biggest rivalries first; then Weeks 3-9 ----------
-m = pulp.LpProblem("rivalryweek", pulp.LpMaximize)
-v = {g: pulp.LpVariable(f"v{k}", cat="Binary") for k, g in enumerate(GAMES)}
-for t in IDS: m += pulp.lpSum(v[g] for g in GAMES if t in g[:2]) == 1
-m += pulp.lpSum(RIV.get(key(g[0], g[1]), (0,))[0] ** 3 * v[g] for g in GAMES)
-for a, b in [("Michigan", "Ohio State"), ("Alabama", "Auburn")]:
-    m += pulp.lpSum(v[g] for g in GAMES if set(g[:2]) == {BYNAME[a], BYNAME[b]}) == 1
-solve(m, "rivalry week")
-WEEK = {g: 13 for g in GAMES if v[g].value() > 0.5}
-rest = [g for g in GAMES if g not in WEEK]
-WK = list(range(3, 10))
-m = pulp.LpProblem("weeks", pulp.LpMinimize)
-y = {(k, w): pulp.LpVariable(f"y{k}_{w}", cat="Binary") for k in range(len(rest)) for w in WK}
-bye = {(t, w): pulp.LpVariable(f"b{t}_{w}", cat="Binary") for t in IDS for w in WK}
-for k in range(len(rest)): m += pulp.lpSum(y[k, w] for w in WK) == 1
-gi = {t: [k for k, g in enumerate(rest) if t in g[:2]] for t in IDS}
-for t in IDS:
-    for w in WK: m += pulp.lpSum(y[k, w] for k in gi[t]) + bye[t, w] == 1
-    m += pulp.lpSum(bye[t, w] for w in range(5, 10)) == 1
-    for w in range(3, 8):
-        m += pulp.lpSum(y[k, u] for k in gi[t] if rest[k][1] == t for u in (w, w + 1, w + 2)) <= 2
-        m += pulp.lpSum(y[k, u] for k in gi[t] if rest[k][0] == t for u in (w, w + 1, w + 2)) <= 2
-for w in range(5, 10): m += pulp.lpSum(bye[t, w] for t in IDS) <= 16
-m += pulp.lpSum((0.3 * w if g[2] == "Regional" else 0.5 * (13 - w)) * y[k, w] for k, g in enumerate(rest) for w in WK)
-solve(m, "weeks")
-for k, g in enumerate(rest): WEEK[g] = next(w for w in WK if y[k, w].value() > 0.5)
-BYE = {t: next(w for w in WK if bye[t, w].value() > 0.5) for t in IDS}
-
-# ---------- 5. openers, matched by end-of-2026 Elo (stand-in for the final 2026 ranking) ----------
-RANK = {t: r + 1 for r, t in enumerate(sorted(IDS, key=lambda t: -T[t]["elo26"]))}
-plays = {key(g[0], g[1]) for g in GAMES}
-
-
-def pairup(pool):
-    E = [(a, b) for a, b in itertools.combinations(sorted(pool), 2) if key(a, b) not in plays]
-    m = pulp.LpProblem("open", pulp.LpMinimize)
-    x = {e: pulp.LpVariable(f"o{k}", cat="Binary") for k, e in enumerate(E)}
-    for t in pool: m += pulp.lpSum(x[e] for e in E if t in e) == 1
-    m += pulp.lpSum((5 * abs(RANK[a] - RANK[b]) + D[(a, b)] / 2000) * x[(a, b)] for a, b in E)
-    solve(m, "openers")
-    return sorted((e for e in E if x[e].value() > 0.5), key=lambda e: RANK[e[0]] + RANK[e[1]])
-
-
-def sdist(t, site):
-    return miles(T[t]["lat"], T[t]["lon"], SITES[site][3], SITES[site][4])
-
-
-order = sorted(IDS, key=lambda t: RANK[t])
-neutral, campus = pairup(order[:46]), pairup(order[46:])
-OPEN = []
-for (site, ty, wk, day), (a, b) in zip([("Presidents Cup", "Presidents Cup", 0, "2027-08-28"), ("Ireland Classic", "International", 0, "2027-08-28"),
-                                        ("London Game", "International", 0, "2027-08-28"), ("Aflac Kickoff", "Kickoff classic", 1, "2027-09-04")], neutral[:4]):
-    OPEN.append({"wk": wk, "date": day, "site": site, "type": ty, "a": a, "b": b})
-bowled = neutral[4:]; assign = []
-for k in range(0, len(bowled), 4):
-    chunk = bowled[k:k + 4]
-    best = min(itertools.permutations(BOWLS[k:k + len(chunk)]), key=lambda perm: sum(sdist(a, bw) + sdist(b, bw) for (a, b), bw in zip(chunk, perm)))
-    assign += list(zip(chunk, best))
-days = ["2027-09-04", "2027-09-04", "2027-09-04", "2027-09-03", "2027-09-05", "2027-09-02", "2027-09-06", "2027-09-04", "2027-09-03", "2027-09-05", "2027-09-04", "2027-09-04"]
-w1 = sorted([p for p in assign if SITES[p[1]][5] or p[1] == "Pop-Tarts"], key=lambda p: BOWLS.index(p[1]))
-for k, ((a, b), bw) in enumerate(w1): OPEN.append({"wk": 1, "date": days[k % len(days)], "site": bw, "type": "Bowl", "a": a, "b": b})
-for (a, b), bw in sorted([p for p in assign if p not in w1], key=lambda p: BOWLS.index(p[1])):
-    OPEN.append({"wk": 2, "date": "2027-09-11", "site": bw, "type": "Bowl", "a": a, "b": b})
-for k, (a, b) in enumerate(campus):
-    home, away = sorted((a, b), key=lambda t: RANK[t]); wk = 1 + k % 2
-    OPEN.append({"wk": wk, "date": "2027-09-04" if wk == 1 else "2027-09-11", "site": "campus", "type": "Challenge Game", "a": home, "b": away})
-EARLY = {t: {} for t in IDS}
-for o in OPEN: EARLY[o["a"]][o["wk"]] = EARLY[o["b"]][o["wk"]] = "open"
-G6WK = {}
-for t in IDS:
-    free = [w for w in (0, 1, 2) if w not in EARLY[t]]
-    G6WK[t] = 0 if 0 in free else free[-1]
-assert all(sum(1 for o in OPEN if t in (o["a"], o["b"])) == 1 for t in IDS)
 
 # ---------- write data/independent.js and copy logos ----------
 out = {
     "year": YEAR, "built": dt.date.today().isoformat(), "hfa": HFA, "g6elo": G6ELO, "regress": REGRESS,
     "pts": round(PTS, 2), "sd": round(SD, 2), "calib": {"games": NCAL, "g6games": len(gaps)},
     "teams": TEAMS,
-    "rank26": {t: RANK[t] for t in IDS},
+    "rank26": {t: r + 1 for r, t in enumerate(sorted(IDS, key=lambda t: -T[t]["elo26"]))},
     "rivalries": [{"a": BYNAME[a], "b": BYNAME[b], "name": n, "w": w, "cur": cur,
                    "protected": key(BYNAME[a], BYNAME[b]) in PK} for a, b, n, w, cur in RIVALRIES],
-    "games": [{"wk": WEEK[g], "home": g[0], "away": g[1], "type": g[2]} for g in sorted(GAMES, key=lambda g: (WEEK[g], NAME[g[0]]))],
-    "openers": OPEN, "g6wk": G6WK, "bye": BYE, "swissHome": SWISSHOME,
+    "bowls": BOWLS,
     "sites": {k: {"name": v[0], "stadium": v[1], "city": v[2], "lat": v[3], "lon": v[4], "nfl": v[5]} for k, v in SITES.items()},
     "bowlsRetired": ["Fenway (Fenway Park is mid-baseball-season)", "Pinstripe (Yankee Stadium is mid-baseball-season)", "Rate (Chase Field is a baseball stadium)"],
-    "bowlsUnused": [b for b in BOWLS if b not in {bw for _, bw in assign}],
 }
 os.makedirs(os.path.join(OUT, "data"), exist_ok=True)
 with open(os.path.join(OUT, "data", "independent.js"), "w", encoding="utf-8") as f:
@@ -346,5 +249,4 @@ for t in IDS:
 lost = [n for a, b, n, w, cur in RIVALRIES if w == 10 and key(BYNAME[a], BYNAME[b]) not in PK]
 print(f"teams {len(IDS)} | protected {len(PROT)} {dict(collections.Counter(NPROT.values()))} | iconic unprotected {lost} | G6 Elo {G6ELO}")
 print(f"calibration: {PTS:.1f} Elo per point, result spread {SD:.1f} pts, from {NCAL} home games ({len(gaps)} power vs G6)")
-print("top 6 by end-2026 Elo:", [(NAME[t], T[t]["elo26"]) for t in order[:6]])
-print("openers:", [(o["site"], NAME[o["a"]], NAME[o["b"]]) for o in OPEN[:4]], "| unused bowls:", out["bowlsUnused"])
+print("top 6 by end-2026 Elo:", [(t["name"], t["elo26"]) for t in sorted(TEAMS, key=lambda t: -t["elo26"])[:6]])
