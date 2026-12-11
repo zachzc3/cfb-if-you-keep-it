@@ -664,15 +664,29 @@ function simulateSeason(SCH, seed, keepLog = true) {
     if (SCH.swissWeeks.has(wk)) {   // pair from the standings two weeks earlier
       const snap = snaps[wk - 2] || snaps.pre, busy = new Set();
       (SCH.byWeek[wk] || []).forEach(g => { busy.add(g.a); busy.add(g.b); });
-      const avail = IDS.filter(t => !busy.has(t) && !SCH.flexWk[t].has(wk)).sort((x, y) => snap.rec[y].w - snap.rec[x].w || snap.elo[y] - snap.elo[x]);
+      // teams have played different numbers of games (byes, Group of Six and FCS games), so pair by winning percentage, not wins
+      const pct = t => { const r = snap.rec[t]; return r.w + r.l ? r.w / (r.w + r.l) : 0.5; };
+      const avail = IDS.filter(t => !busy.has(t) && !SCH.flexWk[t].has(wk)).sort((x, y) => pct(y) - pct(x) || snap.rec[x].l - snap.rec[y].l || snap.elo[y] - snap.elo[x]);
       const pairs = [], left = avail.slice();
       while (left.length > 1) {
         const a = left.shift(); let bi = -1, bc = Infinity;
-        left.forEach((b, i) => { if (played.has(pairKey(a, b))) return; const c = 100 * Math.abs(snap.rec[a].w - snap.rec[b].w) + 0.3 * Math.abs(snap.elo[a] - snap.elo[b]) + tmiles(a, b) / 400; if (c < bc) { bc = c; bi = i; } });
+        left.forEach((b, i) => { if (played.has(pairKey(a, b))) return; const c = 1000 * Math.abs(pct(a) - pct(b)) + 40 * Math.abs(snap.rec[a].l - snap.rec[b].l) + 0.3 * Math.abs(snap.elo[a] - snap.elo[b]) + tmiles(a, b) / 400; if (c < bc) { bc = c; bi = i; } });
         if (bi >= 0) { const b = left.splice(bi, 1)[0]; pairs.push([a, b]); played.add(pairKey(a, b)); continue; }
         const b = left.shift(), k = pairs.findIndex(([x, y]) => !played.has(pairKey(a, x)) && !played.has(pairKey(b, y)));
         if (k >= 0) { const [x, y] = pairs[k]; played.delete(pairKey(x, y)); pairs[k] = [a, x]; pairs.push([b, y]); played.add(pairKey(a, x)); played.add(pairKey(b, y)); }
         else { pairs.push([a, b]); played.add(pairKey(a, b)); }
+      }
+      // clean-up: swap partners between two games whenever that brings both closer in record (never into a rematch)
+      const pc = (x, y) => played.has(pairKey(x, y)) ? 1e6 : 1000 * Math.abs(pct(x) - pct(y)) + 40 * Math.abs(snap.rec[x].l - snap.rec[y].l) + 0.3 * Math.abs(snap.elo[x] - snap.elo[y]) + tmiles(x, y) / 400;
+      for (let pass = 0, better = true; better && pass < 6; pass++) {
+        better = false;
+        for (let i = 0; i < pairs.length; i++) for (let j = i + 1; j < pairs.length; j++) {
+          const [p, q] = pairs[i], [r, u] = pairs[j];
+          played.delete(pairKey(p, q)); played.delete(pairKey(r, u));
+          const now = pc(p, q) + pc(r, u), o1 = pc(p, r) + pc(q, u), o2 = pc(p, u) + pc(q, r);
+          if (Math.min(o1, o2) < now - 1) { better = true; if (o1 <= o2) { pairs[i] = [p, r]; pairs[j] = [q, u]; } else { pairs[i] = [p, u]; pairs[j] = [q, r]; } }
+          played.add(pairKey(...pairs[i])); played.add(pairKey(...pairs[j]));
+        }
       }
       pairs.forEach(([x, y]) => {
         const [h, v] = homes[x] < homes[y] || (homes[x] === homes[y] && R() < 0.5) ? [x, y] : [y, x];
