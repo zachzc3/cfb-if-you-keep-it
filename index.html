@@ -2293,7 +2293,7 @@ document.addEventListener("pointercancel", e => mEnd(e, false));
 // Schedule formula (12 games): 3 division games, 4 games against the teams that finished in the same place in the
 // conference's other divisions, 4 against a whole division from another conference, and 1 guaranteed rival game.
 // Division winners and wild cards make a playoff inside each conference; the higher seed hosts.
-let NRW = 30;   // how much a rivalry counts against distance when drawing divisions (rivalry weight x NRW vs miles)
+let NRW = 30, NBRW = 5, NPL = 1.6;   // NBRW / NPL: rivalry weight and prestige penalty for the balanced-prestige draw   // how much a rivalry counts against distance when drawing divisions (rivalry weight x NRW vs miles)
 const NKEY = "cfbiyki.nfl.v1", NCONF = ["East", "North", "South", "West"];
 const NREG = [["Northwest", 46.5, -121], ["Bay", 37.6, -122], ["Pacific", 34, -118], ["Desert", 33, -111.5], ["Rockies", 40, -106], ["Big Sky", 43.6, -114],
   ["Lone Star", 30.5, -97], ["Red River", 34.5, -97.5], ["Plains", 39, -97], ["Ozark", 36, -93], ["Bayou", 31, -91.5], ["Gulf", 31, -87.5], ["Delta", 34, -89.5],
@@ -2357,8 +2357,10 @@ function nGroup(items, sizes, ps, pos, seed) {
 }
 const nSizes = (n, k) => Array.from({ length: k }, (_, j) => Math.floor(n / k) + (j < n % k ? 1 : 0));   // as even as possible
 function nDraw(mode, ds = 4, F = field80()) {
-  const D = nDivCount(F.length, ds), RW = mode === "geo" ? 0 : NRW, ll = t => [TEAM[t].lat, TEAM[t].lon];
-  const ps = (a, b) => { const m = tmiles(a, b); return RW * rivW(a, b) - m * (1 + m / 500); };   // long trips cost more than their miles
+  const D = nDivCount(F.length, ds), RW = mode === "geo" ? 0 : mode === "bal" ? NBRW : NRW, PL = mode === "bal" ? NPL : 0, ll = t => [TEAM[t].lat, TEAM[t].lon];
+  // pair score: rivalry, minus travel (long trips cost more than their miles), minus prestige x prestige in balanced mode;
+  // summed over a division that last term is (total^2 - sum of squares) / 2, so minimizing it evens out the divisions' prestige
+  const ps = (a, b) => { const m = tmiles(a, b); return RW * rivW(a, b) - m * (1 + m / 500) - PL * mPrest(a) * mPrest(b); };
   const divs = nGroup(F, nSizes(F.length, D).reverse(), (i, j) => ps(F[i], F[j]), i => ll(F[i]), 4242);
   const dc = divs.map(mCen), dsc = (i, j) => { let s = 0; divs[i].forEach(a => divs[j].forEach(b => s += ps(a, b))); return s; };
   const confs = nGroup(divs.map((_, i) => i), nSizes(D, 4), (i, j) => dsc(i, j) / (divs[i].length * divs[j].length) * 16, i => dc[i], 77);
@@ -2371,6 +2373,7 @@ function nDraw(mode, ds = 4, F = field80()) {
   NREG.flatMap(([nm, la, lo]) => dc.map((c, j) => [miles(la, lo, c[0], c[1]), nm, j])).sort((a, b) => a[0] - b[0]).forEach(([, nm, j]) => { if (!dn[j] && !used.has(nm)) { dn[j] = nm; used.add(nm); } });
   return confs.map((m, j) => ({ n: NCONF[bestP[j]], divs: m.sort((a, b) => dc[a][1] - dc[b][1]).map(i => ({ n: dn[i] || "Division " + (i + 1), t: divs[i] })) })).sort((a, b) => NCONF.indexOf(a.n) - NCONF.indexOf(b.n));
 }
+const NDRAW = { riv: "Rivals together", bal: "Balanced prestige", geo: "Geography only" };
 const NDEF = { games: 12, x: "partner", pp: 6, seeding: "div", semis: "host", draw: "riv", ds: 4 };
 function nNorm(c) {
   c = c && typeof c === "object" ? c : {};
@@ -2380,7 +2383,7 @@ function nNorm(c) {
   if (!NPLAY[c.pp]) c.pp = 6;
   if (c.seeding !== "record") c.seeding = "div";
   if (c.semis !== "neutral") c.semis = "host";
-  if (c.draw !== "geo") c.draw = "riv";
+  if (!NDRAW[c.draw]) c.draw = "riv";
   if (!(c.ds >= 3 && c.ds <= 8)) c.ds = 4;
   if (!Array.isArray(c.add) || !Array.isArray(c.out)) { c.add = field80().slice(BASE.length); c.out = []; }
   c.add = [...new Set(c.add.filter(t => G6IDS.includes(t)))]; c.out = [...new Set(c.out.filter(t => BASE.includes(t)))];
@@ -2658,8 +2661,8 @@ function nOverview() {
           return `${N} teams: ${D} divisions of ${lo === hi ? lo : `${lo}-${hi}`}, ${cpc.join(", ")} to a conference.${even ? " Everything splits evenly." : ev.length ? ` For equal divisions and conferences: ${ev.map(m => `<button class="linkbtn" data-nact="even" data-nn="${m}">${m} teams</button>`).join(" · ")}.` : ""}`; })()} Picking a size redraws the divisions.</div>
         <span class="lab" style="margin-top:10px">Teams</span><select data-nsize aria-label="Number of teams">${Array.from({ length: NMAX - 80 + 1 }, (_, i) => 80 + i).concat(S.F.length < 80 ? [S.F.length] : []).sort((a, b) => a - b).map(m => `<option value="${m}" ${m === S.F.length ? "selected" : ""}>${m}${nEvens(c.ds).includes(m) ? " (even)" : ""}</option>`).join("")}</select>
         <div class="hint">More teams add the next-best Group of Six programs (prestige plus rating); pick exactly who's in on the <a href="#nfl/teams">Teams</a> tab.</div>
-        <span class="lab" style="margin-top:10px">Draw the divisions</span>${nSeg("draw", { riv: "Rivals together", geo: "Geography only" }, c.draw)}
-        <div class="hint">Rivals together puts the fiercest rivalries in the same division (Michigan-Ohio State, Texas-Oklahoma, Alabama-Auburn), then keeps divisions tight on the map. Picking one redraws every division; swap or move teams on the <a href="#nfl/divisions">Divisions</a> tab.</div></div>
+        <span class="lab" style="margin-top:10px">Draw the divisions</span>${nSeg("draw", NDRAW, c.draw)}
+        <div class="hint">${c.draw === "bal" ? "Balanced prestige spreads the big names out (Michigan, Ohio State and Notre Dame each lead a different division) while keeping divisions close on the map; the rival game keeps the big rivalries on the schedule." : c.draw === "geo" ? "Geography only: the tightest divisions on the map." : "Rivals together puts the fiercest rivalries in the same division (Michigan-Ohio State, Texas-Oklahoma, Alabama-Auburn), then keeps divisions tight on the map."} Picking one redraws every division; swap or move teams on the <a href="#nfl/divisions">Divisions</a> tab.</div></div>
       <div class="opt"><span class="lab">Games per team</span>${nSeg("games", { 11: "11", 12: "12", 13: "13" }, c.games)}
         ${c.games >= 12 ? `<span class="lab" style="margin-top:10px">${c.games === 13 ? "12th game" : "Last game"}</span>${nSeg("x", NX, c.x)}` : ""}
         <div class="hint">${c.games === 11 ? "Division, same-place and cross-division games only." : c.games === 13 ? "The 13th is a home game against a nearby Group of Six school." : ""}</div></div>
@@ -2689,10 +2692,10 @@ function nDivisions() {
     <div class="ndvs">${cf.divs.map((d, di) => {
       const xx = nCrossOf(ci, di), M = [...d.t].sort((a, b) => S.info[a].p - S.info[b].p); let far = 0; M.forEach(a => M.forEach(b => far = Math.max(far, tmiles(a, b))));
       return `<div class="ndv"><input class="mdvn" data-ndren="${ci}.${di}" value="${esc(d.n)}" maxlength="24" aria-label="Division name"><div class="mm">${M.map(nMarble).join("")}</div>
-        <div class="small">${M.map(t => esc(TEAM[t].name)).join(", ")}</div><div class="small muted">${xx ? `Plays the ${esc(c.confs[xx[0]].divs[xx[1]].n)} (${esc(c.confs[xx[0]].n)})` : "No cross-division partner"} · ${d.t.length} teams · longest trip ${fmt(far)} mi</div>
+        <div class="small">${M.map(t => esc(TEAM[t].name)).join(", ")}</div><div class="small muted">${xx ? `Plays the ${esc(c.confs[xx[0]].divs[xx[1]].n)} (${esc(c.confs[xx[0]].n)})` : "No cross-division partner"} · ${d.t.length} teams · prestige ${Math.round(d.t.reduce((s2, t) => s2 + mPrest(t), 0))} · longest trip ${fmt(far)} mi</div>
         ${sel && !d.t.includes(sel) && d.t.length < 8 && nDivOf(sel).t.length > 3 ? `<button class="linkbtn" data-nmove="${ci}.${di}" style="align-self:flex-start">Move ${esc(TEAM[sel].name)} here</button>` : ""}</div>`;
     }).join("")}</div></section>`).join("");
-  $("#main").innerHTML = `<div class="actions"><span class="small muted">Teams per division:</span>${nSeg("ds", { 3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8" }, c.ds)}<span class="small muted">Draw:</span>${nSeg("draw", { riv: "Rivals together", geo: "Geography only" }, c.draw)}<button class="btn ghost" data-nact="redraw">Re-draw</button></div>
+  $("#main").innerHTML = `<div class="actions"><span class="small muted">Teams per division:</span>${nSeg("ds", { 3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8" }, c.ds)}<span class="small muted">Draw:</span>${nSeg("draw", NDRAW, c.draw)}<button class="btn ghost" data-nact="redraw">Re-draw</button></div>
     <p class="muted small">${sel ? `<b>${esc(TEAM[sel].name)}</b> picked: tap another team to swap them, or “Move here” on a division (divisions stay between 3 and 8 teams). Tap it again to put it down.` : "Tap a team, then tap another to swap them, or move it to another division; divisions can have 3 to 8 teams. Tap a name to rename it. Teams are listed in last season's order, which sets the same-place games."} Every change rebuilds the schedule and re-simulates.</p>
     <div class="nboard">${board}</div>`;
 }
