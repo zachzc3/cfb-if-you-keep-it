@@ -235,6 +235,8 @@ out = {
     "rivalries": [{"a": BYNAME[a], "b": BYNAME[b], "name": n, "w": w, "cur": cur,
                    "protected": key(BYNAME[a], BYNAME[b]) in PK} for a, b, n, w, cur in RIVALRIES],
     "bowls": BOWLS,
+    # every 2026 meeting between two of the 68, for the no-rematch rule on bowls and kickoff games ("a|b", same order as the site's pairKey)
+    "played26": sorted({"|".join(sorted((g[2], g[3]))) for g in hist["games"] if g[0] == 2026 and g[2] in conf_of and g[3] in conf_of}),
     "sites": {k: {"name": v[0], "stadium": v[1], "city": v[2], "lat": v[3], "lon": v[4], "nfl": v[5]} for k, v in SITES.items()},
     "bowlsRetired": ["Fenway (Fenway Park is mid-baseball-season)", "Pinstripe (Yankee Stadium is mid-baseball-season)", "Rate (Chase Field is a baseball stadium)"],
 }

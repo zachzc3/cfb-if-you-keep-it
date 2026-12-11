@@ -180,6 +180,9 @@ input[type=range] { width: 100%; accent-color: var(--turf); }
 .warn ul { margin: 4px 0 0 18px; padding: 0; }
 .addriv { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 14px; }
 .addriv input[type=text] { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 7px 10px; min-width: 200px; }
+.lastyr label { display: grid; grid-template-columns: 8.5em 1fr; align-items: center; gap: 6px; font-size: 13px; margin-top: 4px; }
+.lastyr select { padding: 4px 6px; font-size: 13px; }
+.stars { color: var(--pylon); letter-spacing: 1px; white-space: nowrap; }
 .linkbtn { border: 0; background: none; color: var(--turf); text-decoration: underline; cursor: pointer; padding: 0; font-size: 13px; }
 
 .rules li { margin-bottom: 8px; }
@@ -240,7 +243,7 @@ function rng(seed) {
 
 // ---------- scenario settings ----------
 const SPECIALS = [
-  { key: "presidents", site: "Presidents Cup", wk: 0, type: "Presidents Cup", where: "DC area", d: "last season's #1 vs #2" },
+  { key: "presidents", site: "Presidents Cup", wk: 0, type: "Presidents Cup", where: "DC area", d: "last season's champion vs runner-up" },
   { key: "ireland", site: "Ireland Classic", wk: 0, type: "International", where: "Dublin" },
   { key: "unionjack", site: "Union Jack Classic", wk: 0, type: "International", where: "London" },
   { key: "aflac", site: "Aflac Kickoff", wk: 1, type: "Kickoff classic", where: "Atlanta" },
@@ -255,8 +258,21 @@ const MODELS = {
   allswiss: { label: "Full Swiss", d: "Only protected rivals are fixed. Every other game from Week 3 on is paired by record two weeks out." },
 };
 const BOWL_MODES = { season: "In season (Weeks 1-2)", spring: "Spring exhibition", off: "Off (playoff only)" };
+const BOWL_PICK = { prestige: "Prestige ranking", tieins: "Conference tie-ins" };
+// Prestige tier (4 = top) and conference tie-ins by 2026 conference; each conference fills 9-10 of the 38 spots. Notre Dame fills ACC spots.
+const BOWL_INFO = {
+  "Citrus": { tier: 4, tie: ["SEC", "Big Ten"] }, "ReliaQuest": { tier: 4, tie: ["SEC", "Big Ten"] }, "Alamo": { tier: 4, tie: ["Big 12", "Big Ten"] }, "Holiday": { tier: 4, tie: ["ACC", "Big Ten"] },
+  "Gator": { tier: 3, tie: ["SEC", "ACC"] }, "Pop-Tarts": { tier: 3, tie: ["ACC", "Big 12"] }, "Las Vegas": { tier: 3, tie: ["Big Ten", "Big 12"] }, "Texas": { tier: 3, tie: ["SEC", "Big 12"] },
+  "Sun": { tier: 2, tie: ["ACC", "Big 12"] }, "Music City": { tier: 2, tie: ["SEC", "Big Ten"] }, "Duke's Mayo": { tier: 2, tie: ["ACC", "Big Ten"] }, "Liberty": { tier: 2, tie: ["SEC", "Big 12"] },
+  "New Orleans": { tier: 1, tie: ["SEC", "ACC"] }, "Armed Forces": { tier: 1, tie: ["Big 12", "ACC"] }, "GameAbove Sports": { tier: 1, tie: ["Big Ten", "ACC"] }, "LA Bowl": { tier: 1, tie: ["Big Ten", "Big 12"] },
+  "Military": { tier: 1, tie: ["ACC", "SEC"] }, "First Responder": { tier: 1, tie: ["Big 12", "SEC"] }, "Birmingham": { tier: 1, tie: ["SEC", "Big 12"] },
+};
+const STARS = t => "★".repeat(t) + "☆".repeat(4 - t);
+const PLAYED26 = new Set(D.played26);   // every real 2026 meeting between two of the 68
+const bowlConf = t => TEAM[t].conf === "Independent" ? "ACC" : TEAM[t].conf;
+const confPlace = t => byRank.filter(x => bowlConf(x) === bowlConf(t)).indexOf(t) + 1;   // last season's finish within the old conference
 const DEFAULT_CFG = { model: "swiss", bowls: "season", specials: { presidents: true, ireland: true, unionjack: true, aflac: true, vegas: false, texas: false, dukes: false },
-  playoff: 24, armyNavy: true, maxRivals: 3, override: {}, custom: [] };
+  playoff: 24, armyNavy: true, maxRivals: 3, override: {}, custom: [], bowlPick: "prestige", last: {} };
 const CFG_KEY = "cfbiyki.independent.v1";
 function loadCfg() {
   let saved = {};
@@ -266,8 +282,16 @@ function loadCfg() {
   c.custom = (c.custom || []).filter(r => TEAM[r.a] && TEAM[r.b] && r.a !== r.b);
   if (!MODELS[c.model]) c.model = "swiss";
   if (!BOWL_MODES[c.bowls]) c.bowls = "season";
+  if (!BOWL_PICK[c.bowlPick]) c.bowlPick = "prestige";
+  c.last = c.last && typeof c.last === "object" ? c.last : {};
   c.playoff = Math.max(2, Math.min(64, Math.round(+c.playoff || 24)));
   return c;
+}
+// Last season's champion, runner-up and the team the champion beat in the semifinal. The 2026 playoff isn't over, so they default to end-of-2026 Elo order (#1, #2, #4).
+function lastSeason(cfg) {
+  const d = { champ: byRank[0], runner: byRank[1], semi: byRank[3] }, l = { ...d };
+  ["champ", "runner", "semi"].forEach(k => { if (TEAM[cfg.last[k]]) l[k] = cfg.last[k]; });
+  return new Set([l.champ, l.runner, l.semi]).size === 3 ? l : d;
 }
 function saveCfg(c) { try { localStorage.setItem(CFG_KEY, JSON.stringify(c)); } catch (e) { /* private window: settings just don't persist */ } }
 function rivalsOf(cfg) {
@@ -373,39 +397,70 @@ function buildSchedule(cfg, attempt = 0) {
     else warn.push(`${r.name} isn't protected: ${TEAM[cnt[r.a] >= cfg.maxRivals ? r.a : r.b].name} already has ${cfg.maxRivals}.`);
   });
   const protKey = new Set(prot.map(r => r.key)), isRival = (a, b) => protKey.has(pairKey(a, b));
-  // opening slot (Weeks 0-2): every team plays exactly one opener
+  // opening slot (Weeks 0-2): every team plays exactly one opener. Bowls and kickoff games never pair protected rivals or teams that met in 2026;
+  // the Presidents Cup is the one deliberate rematch.
   const openers = [], used = new Set(), spring = [];
-  const nextPair = pool => { const left = pool.filter(t => !used.has(t)); if (left.length < 2) return null; const a = left[0], b = left.slice(1).find(x => !isRival(a, x)) || left[1]; used.add(a); used.add(b); return [a, b]; };
-  SPECIALS.filter(s => cfg.specials[s.key]).forEach(s => { const p = nextPair(byRank); if (p) openers.push({ wk: s.wk, date: WEEK0 + 7 * s.wk * DAY, site: s.site, type: s.type, a: p[0], b: p[1], home: 0 }); });
-  const bowlPairs = (pool, n) => {
-    const pairs = []; const left = pool.slice();
-    while (pairs.length < n && left.length > 1) { const a = left.shift(); const j = Math.max(0, left.findIndex(x => !isRival(a, x))); pairs.push([a, left.splice(j, 1)[0]]); }
-    const out = [];
-    for (let k = 0; k < pairs.length; k += 4) {
-      const chunk = pairs.slice(k, k + 4), bws = D.bowls.slice(k, k + chunk.length);
+  const clash = (a, b) => isRival(a, b) ? "protected rival" : PLAYED26.has(pairKey(a, b)) ? "played in 2026" : "";
+  const partner = (a, list) => { const skipped = []; const b = list.find(t => { if (t === a) return false; const why = clash(a, t); if (why) { skipped.push(`${TEAM[t].name} (${why})`); return false; } return true; }); return { b, skipped }; };
+  const nextPair = pool => {
+    const left = pool.filter(t => !used.has(t)); if (left.length < 2) return null;
+    const a = left[0], { b, skipped } = partner(a, left.slice(1));
+    const bb = b || left[1]; used.add(a); used.add(bb); return { a, b: bb, skipped };
+  };
+  SPECIALS.filter(s => cfg.specials[s.key]).forEach(s => {
+    const base = { wk: s.wk, date: WEEK0 + 7 * s.wk * DAY, site: s.site, type: s.type, home: 0 };
+    if (s.key === "presidents") {   // last season's champion vs runner-up; if they're protected rivals, the champion plays its semifinal opponent instead
+      const L = lastSeason(cfg); let b = L.runner, rule = "Last season's champion vs runner-up (title game rematch)";
+      if (isRival(L.champ, L.runner)) { b = L.semi; rule = `Champion vs its semifinal opponent (rematch): ${TEAM[L.runner].name} is a protected rival, so they meet in the season anyway`; }
+      if (isRival(L.champ, b)) { b = byRank.find(t => t !== L.champ && !isRival(L.champ, t) && !used.has(t)); rule = "Champion vs the best team that isn't a protected rival"; }
+      used.add(L.champ); used.add(b);
+      openers.push({ ...base, a: L.champ, b, rule, skipped: [] });
+      return;
+    }
+    const p = nextPair(byRank);
+    if (p) openers.push({ ...base, a: p.a, b: p.b, rule: `No. ${D.rank26[p.a]} vs No. ${D.rank26[p.b]} available`, skipped: p.skipped });
+  });
+  // bowls: by prestige (best available vs next best, top tier first) or by conference tie-ins (each tie-in takes its conference's best available team)
+  const pickBowls = pool => {
+    const avail = pool.slice(), out = [], take = t => avail.splice(avail.indexOf(t), 1);
+    if (cfg.bowlPick === "tieins") {
+      D.bowls.forEach(bw => {
+        const [ca, cb] = BOWL_INFO[bw].tie, A = avail.filter(t => bowlConf(t) === ca);
+        if (!A.length) return;
+        const a = A[0], { b, skipped } = partner(a, avail.filter(t => bowlConf(t) === cb));
+        if (!b) return;
+        take(a); take(b);
+        out.push({ site: bw, a, b, rule: `${ca} #${confPlace(a)} vs ${cb} #${confPlace(b)}`, skipped });
+      });
+      return out;
+    }
+    const pairs = [];
+    while (pairs.length < D.bowls.length && avail.length > 1) { const a = avail.shift(), { b, skipped } = partner(a, avail); const bb = b || avail[0]; take(bb); pairs.push({ a, b: bb, skipped }); }
+    let k = 0;
+    for (const tier of [4, 3, 2, 1]) {   // the tier sets which bowls a pair can go to; travel picks the bowl within the tier
+      const bws = D.bowls.filter(x => BOWL_INFO[x].tier === tier), chunk = pairs.slice(k, k + bws.length); k += bws.length;
       let best = null;
-      const perm = (arr, l = 0) => { if (l === arr.length) { const c = chunk.reduce((s, [a, b], i) => s + smiles(a, arr[i]) + smiles(b, arr[i]), 0); if (!best || c < best.c) best = { c, p: arr.slice() }; return; } for (let i = l; i < arr.length; i++) { [arr[l], arr[i]] = [arr[i], arr[l]]; perm(arr, l + 1); [arr[l], arr[i]] = [arr[i], arr[l]]; } };
+      const perm = (arr, l = 0) => { if (l === arr.length) { const c = chunk.reduce((sum, p, i) => sum + smiles(p.a, arr[i]) + smiles(p.b, arr[i]), 0); if (!best || c < best.c) best = { c, p: arr.slice() }; return; } for (let i = l; i < arr.length; i++) { [arr[l], arr[i]] = [arr[i], arr[l]]; perm(arr, l + 1); [arr[l], arr[i]] = [arr[i], arr[l]]; } };
       perm(bws.slice());
-      chunk.forEach(([a, b], i) => out.push({ a, b, site: best.p[i] }));
+      chunk.forEach((p, i) => out.push({ site: best.p[i], a: p.a, b: p.b, rule: `No. ${D.rank26[p.a]} vs No. ${D.rank26[p.b]}`, skipped: p.skipped }));
     }
     return out;
   };
   if (cfg.bowls === "season") {
-    const pool = byRank.filter(t => !used.has(t)).slice(0, 2 * D.bowls.length);
     let day = 0;
-    bowlPairs(pool, D.bowls.length).sort((x, y) => D.bowls.indexOf(x.site) - D.bowls.indexOf(y.site)).forEach(g => {
+    pickBowls(byRank.filter(t => !used.has(t))).sort((x, y) => D.bowls.indexOf(x.site) - D.bowls.indexOf(y.site)).forEach(g => {
       used.add(g.a); used.add(g.b);
       const wk = SITE[g.site].nfl || g.site === "Pop-Tarts" ? 1 : 2;   // NFL stadiums go Labor Day weekend, before the NFL season
       const date = wk === 1 ? WEEK0 + 7 * DAY + [0, 0, 0, -1, 1, -2, 2, 0, -1, 1][day++ % 10] * DAY : WEEK0 + 14 * DAY;
-      openers.push({ wk, date, site: g.site, type: "Bowl", a: g.a, b: g.b, home: 0 });
+      openers.push({ wk, date, site: g.site, type: "Bowl", a: g.a, b: g.b, home: 0, rule: g.rule, skipped: g.skipped });
     });
     let k = 0;
-    for (let p; (p = nextPair(byRank)); k++) {   // next-best available team that isn't a protected rival; the better-ranked team hosts
+    for (let p; (p = nextPair(byRank)); k++) {   // next-best available team that isn't a protected rival or 2026 opponent; the better-ranked team hosts
       const wk = 1 + k % 2;
-      openers.push({ wk, date: WEEK0 + 7 * wk * DAY, site: "campus", type: "Challenge Game", a: p[0], b: p[1], home: 1 });
+      openers.push({ wk, date: WEEK0 + 7 * wk * DAY, site: "campus", type: "Challenge Game", a: p.a, b: p.b, home: 1 });
     }
   } else {
-    if (cfg.bowls === "spring") bowlPairs(byRank, D.bowls.length).forEach(g => spring.push({ ...g, date: Date.UTC(2027, 3, 17) }));
+    if (cfg.bowls === "spring") pickBowls(byRank).sort((x, y) => D.bowls.indexOf(x.site) - D.bowls.indexOf(y.site)).forEach(g => spring.push({ ...g, date: Date.UTC(2027, 3, 17) }));
     const rest = byRank.filter(t => !used.has(t));   // everyone else opens against the nearest available non-rival
     let k = 0;
     while (rest.length > 1) {
@@ -585,14 +640,14 @@ function viewHome() {
         ${s.live ? `<a class="btn go" href="#${s.id}" style="text-decoration:none;text-align:center">Open scenario</a>` : ""}
       </article>`).join("")}</div>`;
 }
-const TABS = [["overview", "Overview"], ["season", "Season"], ["bracket", "Bracket"], ["odds", "Odds"], ["schedule", "Schedules"], ["rivals", "Rivals"], ["teams", "Teams"]];
+const TABS = [["overview", "Overview"], ["season", "Season"], ["bracket", "Bracket"], ["bowls", "Bowls"], ["odds", "Odds"], ["schedule", "Schedules"], ["rivals", "Rivals"], ["teams", "Teams"]];
 function viewIndependent(tab) {
   state.tab = tab || state.tab;
   $("#rail").hidden = false;
   $("#tabs").innerHTML = TABS.map(([k, l]) => `<button role="tab" aria-selected="${k === state.tab}" data-tab="${k}">${l}</button>`).join("");
   $("#sub").textContent = `Everyone's Independent: 68 power programs, no conferences, a ${state.cfg.playoff}-team playoff.`;
   $("#tally").innerHTML = `<div><b>68</b><span>Teams</span></div><div><b>${state.sch.prot.length}</b><span>Protected rivals</span></div><div><b>${state.cfg.playoff}</b><span>Playoff</span></div>`;
-  ({ overview, season, bracket, odds, schedule, rivals, teams })[state.tab]();
+  ({ overview, season, bracket, bowls, odds, schedule, rivals, teams })[state.tab]();
 }
 
 function setupCard() {
@@ -605,12 +660,17 @@ function setupCard() {
         <span class="lab" style="margin-top:14px">Protected rivals</span>
         <label class="tog">Up to <select data-set="maxRivals">${[0, 1, 2, 3, 4].map(n => `<option value="${n}" ${n === c.maxRivals ? "selected" : ""}>${n}</option>`).join("")}</select> per team</label>
         <div class="hint">${state.sch.prot.length} protected pairs. <a href="#independent/rivals">Pick which rivalries are protected, or add your own</a>.</div></div>
-      <div class="opt"><span class="lab">Bowl games</span>${seg("bowls", BOWL_MODES, c.bowls)}<div class="hint">${c.bowls === "season" ? "19 bowls in Weeks 1-2, matched by last season's ranking; the rest play on-campus Challenge Games." : c.bowls === "spring" ? "Bowls move to an April exhibition weekend that doesn't count. Teams open the season against nearby opponents." : "No bowls: the playoff is the only postseason. Teams open the season against nearby opponents."}</div></div>
+      <div class="opt"><span class="lab">Bowl games</span>${seg("bowls", BOWL_MODES, c.bowls)}<div class="hint">${c.bowls === "season" ? "19 bowls in Weeks 1-2; teams not picked play on-campus Challenge Games." : c.bowls === "spring" ? "Bowls move to an April exhibition weekend that doesn't count. Teams open the season against nearby opponents." : "No bowls: the playoff is the only postseason. Teams open the season against nearby opponents."}</div>
+        ${c.bowls !== "off" ? `<span class="lab" style="margin-top:12px">Pick bowl teams by</span>${seg("bowlPick", BOWL_PICK, c.bowlPick)}<div class="hint">${c.bowlPick === "prestige" ? "Each bowl has a prestige tier (★★★★ to ★). The best available teams go to the top tier, by last season's ranking." : "Each bowl has two conference tie-ins (2026 conferences), like SEC #2 vs Big Ten #2. Notre Dame fills ACC spots."} Never protected rivals or 2026 opponents. <a href="#independent/bowls">See every bowl</a>.</div>` : ""}</div>
       <div class="opt"><span class="lab">Playoff field</span><div class="rng"><input type="range" min="2" max="64" step="1" value="${c.playoff}" data-set="playoff" aria-label="Playoff field size"><b>${c.playoff}</b></div>
         <div class="hint">${state.sch.rounds.map(r => `${r.name} ${fmtDate(r.date)}`).join(" · ")}</div>
         <label class="tog" style="margin-top:12px"><input type="checkbox" data-set="armyNavy" ${c.armyNavy ? "checked" : ""}>Protect Army-Navy weekend</label>
         <div class="hint">No playoff games on Saturday, Dec 11, so Army-Navy has the day to itself.</div></div>
-      <div class="opt"><span class="lab">Kickoff and special games</span><div class="checks">${SPECIALS.map(s => `<label><input type="checkbox" data-spec="${s.key}" ${c.specials[s.key] ? "checked" : ""}><span>${esc(SITE[s.site].name)}<span class="sub">${esc(s.where)}${s.d ? ", " + esc(s.d) : ""} · Week ${s.wk}</span></span></label>`).join("")}</div></div>
+      <div class="opt"><span class="lab">Kickoff and special games</span><div class="checks">${SPECIALS.map(s => `<label><input type="checkbox" data-spec="${s.key}" ${c.specials[s.key] ? "checked" : ""}><span>${esc(SITE[s.site].name)}<span class="sub">${esc(s.where)}${s.d ? ", " + esc(s.d) : ""} · Week ${s.wk}</span></span></label>`).join("")}</div>
+        ${c.specials.presidents ? (() => { const L = lastSeason(c), opts = cur => byRank.map(id => `<option value="${id}" ${id === cur ? "selected" : ""}>${esc(TEAM[id].name)}</option>`).join("");
+          return `<div class="lastyr"><span class="lab" style="margin-top:12px">Last season (for the Presidents Cup)</span>
+            <label>Champion <select data-last="champ">${opts(L.champ)}</select></label><label>Runner-up <select data-last="runner">${opts(L.runner)}</select></label><label>Beat in semifinal <select data-last="semi">${opts(L.semi)}</select></label>
+            <div class="hint">Defaults to end-of-2026 Elo order until the 2026 title game is played. If the champion and runner-up are protected rivals, the champion plays the team it beat in the semifinal.</div></div>`; })() : ""}</div>
     </div>
     ${warn.length ? `<div class="warn"><b>Heads up</b><ul>${warn.slice(0, 6).map(w => `<li>${esc(w)}</li>`).join("")}${warn.length > 6 ? `<li>…and ${warn.length - 6} more</li>` : ""}</ul></div>` : ""}
   </section>`;
@@ -630,7 +690,7 @@ function overview() {
         <ul class="rules">
           <li><b>Who.</b> All 68 power programs (the 2026 SEC, Big Ten, Big 12 and ACC, plus Notre Dame) are football independents. Conferences keep every other sport.</li>
           <li><b>Season.</b> 12 games over 14 Saturdays, Week 0 (Aug 28) to Week 13 (Nov 27), two byes, no FCS opponents. Everyone plays one opener in Weeks 0-2 and one home game against a Group of Six team.</li>
-          <li><b>Openers.</b> ${specials.length ? `Matched by last season's ranking: ${specials.map(o => esc(SITE[o.site].name)).join(", ")}. ` : ""}${c.bowls === "season" ? "Then 19 bowls in order of prestige, with NFL-stadium bowls on Labor Day weekend before the NFL starts; the rest play on-campus Challenge Games." : "Everyone else opens against the nearest available opponent."}</li>
+          <li><b>Openers.</b> ${c.specials.presidents ? "The Presidents Cup is last season's champion vs runner-up, the one rematch allowed (if they're protected rivals, the champion plays the team it beat in the semifinal). " : ""}${specials.filter(o => o.site !== "Presidents Cup").length ? `${specials.filter(o => o.site !== "Presidents Cup").map(o => esc(SITE[o.site].name)).join(", ")} take the next-best teams by last season's ranking. ` : ""}${c.bowls === "season" ? `Then 19 bowls ${c.bowlPick === "prestige" ? "by prestige tier" : "by conference tie-ins"}, with NFL-stadium bowls on Labor Day weekend before the NFL starts; everyone else plays an on-campus Challenge Game.` : "Everyone else opens against the nearest available opponent."} No opener pairs protected rivals or teams that met in 2026, or repeats a game later in the season.</li>
           ${c.bowls === "spring" ? `<li><b>Spring bowls.</b> The 19 bowls are an April exhibition weekend between the 38 top-ranked teams. They don't count in the record or the ratings.</li>` : ""}
           <li><b>${esc(MODELS[c.model].label)}.</b> ${swissTxt}</li>
           <li><b>Protected rivals.</b> Up to ${c.maxRivals} per team, played every year${c.model !== "allswiss" ? "; The Game and the Iron Bowl are pulled into rivalry week (Week 13) first" : ", with The Game and the Iron Bowl in Week 13"}.</li>
@@ -789,6 +849,31 @@ function bracket() {
   }).join("");
   $("#main").innerHTML = `${simControls()}<div class="bracket">${cols}</div>`;
 }
+function bowls() {
+  const S = state.sch, c = state.cfg, sim = state.sim;
+  const result = (a, b, wk) => { const g = sim.log.find(x => x.wk === wk && ((x.a === a && x.b === b) || (x.a === b && x.b === a))); if (!g) return ""; const w = g.sa > g.sb ? g.a : g.b; return `${esc(TEAM[w].name)} ${Math.max(g.sa, g.sb)}-${Math.min(g.sa, g.sb)}`; };
+  const tag = t => c.bowlPick === "tieins" ? `${esc(bowlConf(t))} #${confPlace(t)}` : `No. ${D.rank26[t]}`;
+  const notes = g => g.skipped && g.skipped.length ? `<span class="small muted">Skipped ${esc(g.skipped.slice(0, 3).join(", "))}${g.skipped.length > 3 ? "…" : ""}</span>` : "";
+  const specials = S.openers.filter(o => SPECIALS.some(sp => sp.site === o.site));
+  const list = c.bowls === "season" ? S.openers.filter(o => o.type === "Bowl").map(o => ({ ...o, wkKey: o.wk })) : c.bowls === "spring" ? S.spring.map(o => ({ ...o, wkKey: "spring" })) : [];
+  const byBowl = Object.fromEntries(list.map(o => [o.site, o]));
+  const rows = D.bowls.map(bw => {
+    const o = byBowl[bw], info = BOWL_INFO[bw];
+    const pick = c.bowlPick === "tieins" ? `${info.tie[0]} vs ${info.tie[1]}` : `Tier ${5 - info.tier} pick`;
+    return `<tr><td class="stars">${STARS(info.tier)}</td><td><b>${esc(SITE[bw].name)}</b><div class="small muted">${esc(SITE[bw].stadium)}, ${esc(SITE[bw].city)}</div></td>
+      <td class="nw">${o ? (o.wkKey === "spring" ? "Sat Apr 17" : fmtDate(o.date, true)) : ""}</td><td class="small">${esc(pick)}${o ? `<div class="muted">${esc(o.rule)}</div>` : ""}</td>
+      <td>${o ? `${tn(o.a)} <span class="small muted">${tag(o.a)}</span><br>${tn(o.b)} <span class="small muted">${tag(o.b)}</span>` : '<span class="muted">Not filled</span>'}</td>
+      <td class="nw">${o ? result(o.a, o.b, o.wkKey) : ""}</td><td>${o ? notes(o) : ""}</td></tr>`;
+  }).join("");
+  $("#main").innerHTML = `${simControls()}
+    <p class="lead">${c.bowls === "off" ? "Bowls are off in this setup: the playoff is the only postseason. Turn them back on in the Overview's setup." :
+      c.bowlPick === "prestige" ? `Every bowl has a prestige tier. Teams are paired by last season's ranking (best available vs next best), the pairs fill the top tier first, and travel decides which bowl within a tier.` :
+      `Every bowl has two conference tie-ins. Going down the bowls in prestige order, each tie-in takes its 2026 conference's best available team, so the Citrus Bowl gets the top SEC and Big Ten teams left after the kickoff games.`}
+      No bowl or kickoff game pairs protected rivals or teams that met in 2026, and none repeats a game later in the season. The only rematch allowed is the Presidents Cup.${c.bowls === "spring" ? " Spring bowls are April exhibitions that don't count." : ""}</p>
+    ${specials.length ? `<h3>Kickoff and special games</h3><div class="tw"><table><thead><tr><th>Game</th><th>Date</th><th>How picked</th><th>Matchup</th><th>Result</th><th>Notes</th></tr></thead><tbody>${specials.map(o => `<tr><td><b>${esc(SITE[o.site].name)}</b><div class="small muted">${esc(SITE[o.site].stadium)}, ${esc(SITE[o.site].city)}</div></td><td class="nw">${fmtDate(o.date, true)}</td><td class="small">${esc(o.rule || "")}</td><td>${tn(o.a)} <span class="small muted">No. ${D.rank26[o.a]}</span><br>${tn(o.b)} <span class="small muted">No. ${D.rank26[o.b]}</span></td><td class="nw">${result(o.a, o.b, o.wk)}</td><td>${notes(o)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    ${c.bowls !== "off" ? `<h3>Bowls${c.bowls === "spring" ? " (spring exhibition)" : ""}</h3><div class="tw"><table><thead><tr><th>Prestige</th><th>Bowl</th><th>Date</th><th>How picked</th><th>Matchup</th><th>Result</th><th>Notes</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
+    <p class="muted small">Retired: ${esc(D.bowlsRetired.join("; "))}. Last season's rankings are end-of-2026 Elo until the 2026 playoff ends.</p>`;
+}
 function runOdds(n) {
   const btn = $("#oddsGo"); if (btn) btn.disabled = true;
   const acc = Object.fromEntries(IDS.map(id => [id, { w: 0, po: 0, bye: 0, q: 0, s: 0, f: 0, ch: 0 }]));
@@ -922,6 +1007,11 @@ document.addEventListener("change", e => {
   const t = e.target;
   if (t.id === "teamPick") { state.team = t.value; schedule(); return; }
   if (t.dataset.spec) { state.cfg.specials[t.dataset.spec] = t.checked; applyCfg(); return; }
+  if (t.dataset.last) {
+    const L = lastSeason(state.cfg), k = t.dataset.last, v = t.value, swap = ["champ", "runner", "semi"].find(x => x !== k && L[x] === v);
+    state.cfg.last = { ...L, [k]: v, ...(swap ? { [swap]: L[k] } : {}) };   // picking a team already in another slot swaps the two
+    applyCfg(); return;
+  }
   if (t.dataset.riv) { state.cfg.override[t.dataset.riv] = t.checked; applyCfg(); return; }
   if (t.dataset.set === "armyNavy") { state.cfg.armyNavy = t.checked; applyCfg(); return; }
   if (t.dataset.set === "maxRivals") { state.cfg.maxRivals = +t.value; applyCfg(); return; }
