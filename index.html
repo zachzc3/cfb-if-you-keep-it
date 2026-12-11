@@ -3834,7 +3834,9 @@ document.addEventListener("change", e => { if (e.target.id === "bTeamPick" && bs
 // (the long leagues start early), an intercontinental playoff the next March, friendlies in every open window, and the World Cup
 // the summer of year four: 12 groups of 4, then a 32-team knockout. The stronger a federation, the more places it gets.
 const WKEY = "cfbiyki.wc.v1";
-const WDEF = { cups: 3, slots: "strength", friendlies: "on" };
+const WDEF = { cups: 3, slots: "strength", friendlies: "on", size: 48 };
+// finals formats: groups, direct places, playoff places, playoff winners
+const WFMT = { 48: { G: 12, direct: 44, po: 12, pw: 4 }, 32: { G: 8, direct: 28, po: 8, pw: 4 }, 16: { G: 4, direct: 14, po: 4, pw: 2 } };
 // the original plan's split (44 direct places, 12 playoff places)
 const WFIX = { "Big Ten": [10, 1], SEC: [10, 1], ACC: [6, 2], "Big 12": [6, 2], "American": [3, 1], "Sun Belt": [2, 1], "Pac-12": [2, 1], "MAC": [2, 1], "Conference USA": [1, 1], "Mountain West": [1, 1], Independents: [1, 0] };
 const WHOST = ["MetLife Stadium, East Rutherford, NJ", "Rose Bowl, Pasadena, CA", "AT&T Stadium, Arlington, TX", "Mercedes-Benz Stadium, Atlanta, GA", "Allegiant Stadium, Las Vegas, NV"];
@@ -3845,6 +3847,7 @@ const WFIN = ["Didn't qualify", "Group stage", "Round of 32", "Round of 16", "Qu
 const WFS = ["–", "G", "32", "16", "QF", "4th", "3rd", "RU", "W"];
 const WFCOL = ["transparent", "#c9d3c6", "#b4c7a6", "#94b47f", "#6f9a5c", "#d0a03c", "#c58a2c", "#3f7f52", "#1d5e3a"];
 let wstate = null, WFEDS = null;
+const wFinL = lv => wstate && wstate.cfg.size === 16 && lv === 4 ? "Second round" : WFIN[lv];
 const wFed = t => /^Independent/.test(TEAM[t].conf) ? "Independents" : /^American/.test(TEAM[t].conf) ? "American" : /^Mid-American/.test(TEAM[t].conf) ? "MAC" : TEAM[t].conf;
 const wFeds = () => WFEDS || (WFEDS = (() => {
   const m = {}; nAll().forEach(t => (m[wFed(t)] = m[wFed(t)] || []).push(t));
@@ -3857,6 +3860,7 @@ function wNorm(c) {
   if (![1, 2, 3, 5].includes(c.cups)) c.cups = 3;
   if (!["strength", "fixed"].includes(c.slots)) c.slots = "strength";
   if (!["on", "off"].includes(c.friendlies)) c.friendlies = "on";
+  if (!WFMT[c.size]) c.size = 48;
   return c;
 }
 const wDate = (y, k) => Date.UTC(y + Math.floor(k / 10), WWIN[k % 10][0], WWIN[k % 10][1]);
@@ -3870,19 +3874,24 @@ function wTable(ids, games, elo) {
 // places per federation: each team counts by how likely it is to be one of the best 48 (a logistic on its rating), and after a
 // World Cup a third of the weight is how far the federation's teams went
 function wAlloc(c, elo, perf) {
-  const feds = wFeds();
-  if (c.slots === "fixed") return feds.map(f => { const x = WFIX[f.name] || [1, 0]; return { name: f.name, n: f.ids.length, direct: x[0], po: x[1], share: null }; });
-  const E = nAll().map(t => elo[t]).sort((a, b) => b - a)[47];
-  const raw = feds.map(f => f.ids.reduce((s, t) => s + 1 / (1 + Math.exp(-(elo[t] - E) / 90)), 0)), tot = raw.reduce((a, b) => a + b, 0);
-  let wgt = raw;
-  if (perf) { const pt = perf.reduce((a, b) => a + b, 0) || 1; wgt = raw.map((x, i) => x * 2 / 3 + perf[i] / pt * tot / 3); }
-  const W = wgt.reduce((a, b) => a + b, 0), want = wgt.map(x => x / W * 48), cap = f => Math.max(1, Math.floor(f.ids.length * 0.6));
-  const direct = feds.map(() => 1); let left = 44 - feds.length;
+  const feds = wFeds(), M = WFMT[c.size];
+  if (c.slots === "fixed" && c.size === 48) return feds.map(f => { const x = WFIX[f.name] || [1, 0]; return { name: f.name, n: f.ids.length, direct: x[0], po: x[1], share: null }; });
+  let want;
+  if (c.slots === "fixed") want = feds.map(f => (WFIX[f.name] || [1])[0] / 44 * c.size);   // the original split, scaled down
+  else {
+    const E = nAll().map(t => elo[t]).sort((a, b) => b - a)[c.size - 1];
+    const raw = feds.map(f => f.ids.reduce((s, t) => s + 1 / (1 + Math.exp(-(elo[t] - E) / 90)), 0)), tot = raw.reduce((a, b) => a + b, 0);
+    let wgt = raw;
+    if (perf) { const pt = perf.reduce((a, b) => a + b, 0) || 1; wgt = raw.map((x, i) => x * 2 / 3 + perf[i] / pt * tot / 3); }
+    const W = wgt.reduce((a, b) => a + b, 0); want = wgt.map(x => x / W * c.size);
+  }
+  const cap = f => Math.max(1, Math.floor(f.ids.length * 0.6));
+  const direct = feds.map(() => 1); let left = M.direct - feds.length;
   while (left > 0) { let bi = -1, bv = -Infinity; feds.forEach((f, i) => { if (direct[i] >= cap(f)) return; const v = want[i] - direct[i]; if (v > bv) { bv = v; bi = i; } }); direct[bi]++; left--; }
-  const po = feds.map(() => 0); let pl = 12;
-  feds.forEach((f, i) => { if (pl > 0 && f.ids.length >= 4) { po[i] = 1; pl--; } });
+  const po = feds.map(() => 0); let pl = M.po;
+  feds.map((f, i) => i).sort((a, b) => want[b] - direct[b] - (want[a] - direct[a])).forEach(i => { if (pl > 0 && feds[i].ids.length >= 4) { po[i] = 1; pl--; } });
   while (pl > 0) { let bi = -1, bv = -Infinity; feds.forEach((f, i) => { if (f.ids.length < 4 || direct[i] + po[i] >= f.ids.length - 1) return; const v = want[i] - direct[i] - po[i] / 3; if (v > bv) { bv = v; bi = i; } }); po[bi]++; pl--; }
-  return feds.map((f, i) => ({ name: f.name, n: f.ids.length, direct: direct[i], po: po[i], share: want[i] }));
+  return feds.map((f, i) => ({ name: f.name, n: f.ids.length, direct: direct[i], po: po[i], share: c.slots === "fixed" ? null : want[i] }));
 }
 const wPlay = (R, elo, h, v, home, ko) => {
   const q = bGame(R, elo, h, v, home), g = { h, v, hs: q.sa, vs: q.sb, w: q.w, n: !home };
@@ -3900,18 +3909,18 @@ function wFriendlies(R, idle, elo, seen) {
   return out;
 }
 // the finals draw: four pots of 12 by world ranking, no two teams from one federation in a group unless it has more than 12 there
-function wDraw(R, field, elo) {
-  const ord = field.slice().sort((a, b) => elo[b] - elo[a]), pots = [0, 1, 2, 3].map(i => ord.slice(i * 12, i * 12 + 12));
-  const cnt = {}; field.forEach(t => cnt[wFed(t)] = (cnt[wFed(t)] || 0) + 1); const cap = f => Math.ceil(cnt[f] / 12);
+function wDraw(R, field, elo, NG) {
+  const ord = field.slice().sort((a, b) => elo[b] - elo[a]), pots = [0, 1, 2, 3].map(i => ord.slice(i * NG, i * NG + NG));
+  const cnt = {}; field.forEach(t => cnt[wFed(t)] = (cnt[wFed(t)] || 0) + 1); const cap = f => Math.ceil(cnt[f] / NG);
   for (let at = 0; at < 400; at++) {
-    const G = Array.from({ length: 12 }, () => []), fc = Array.from({ length: 12 }, () => ({}));
+    const G = Array.from({ length: NG }, () => []), fc = Array.from({ length: NG }, () => ({}));
     let ok = true;
     for (let p = 0; p < 4 && ok; p++) {
       const pool = R.shuffle(pots[p].slice()).sort((a, b) => cnt[wFed(b)] - cnt[wFed(a)]); let steps = 0;
       const asg = k => {
         if (k === pool.length) return true; if (++steps > 4000) return false;
         const t = pool[k], f = wFed(t);
-        for (const gi of R.shuffle([...Array(12).keys()])) {
+        for (const gi of R.shuffle([...Array(NG).keys()])) {
           if (G[gi].length !== p || (fc[gi][f] || 0) >= cap(f)) continue;
           G[gi].push(t); fc[gi][f] = (fc[gi][f] || 0) + 1;
           if (asg(k + 1)) return true;
@@ -3953,42 +3962,67 @@ function wCycle(R, c, k, elo, perf, regress) {
   });
   // ---- intercontinental playoff, March of year three: 12 teams, the top four by rating wait in the second round; four go through
   const P = qual.flatMap(q => q.po).sort((a, b) => elo[b] - elo[a]), po = { seeds: P, r1: [], r2: [] };
+  const M = WFMT[c.size];
+  if (P.length !== 3 * M.pw) {   // one round: best against worst
+    const d = wDate(Y, 20); tick(d);
+    for (let i = 0; i < P.length / 2; i++) { const g = { date: d, comp: "po", round: "Playoff", ...wPlay(R, elo, P[i], P[P.length - 1 - i], 0, true) }; games.push(g); po.r2.push(g); }
+    friendlies(d, new Set(P)); friendlies(wDate(Y, 21), new Set());
+  } else {
   { const d = wDate(Y, 20); tick(d); const busy = new Set(P);
     [[4, 11], [5, 10], [6, 9], [7, 8]].forEach(([a, b]) => { if (!P[b]) return; const g = { date: d, comp: "po", round: "First round", ...wPlay(R, elo, P[a], P[b], 0, true) }; games.push(g); po.r1.push(g); });
     friendlies(d, busy); }
   { const d = wDate(Y, 21), busy = new Set(P.slice(0, 4).concat(po.r1.map(g => g.w)));
     [3, 2, 1, 0].forEach((s, i) => { const o = po.r1[i] ? po.r1[i].w : P[7 - i]; const g = { date: d, comp: "po", round: "Final round", ...wPlay(R, elo, P[s], o, 0, true) }; games.push(g); po.r2.push(g); });
     friendlies(d, busy); }
+  }
   po.winners = po.r2.map(g => g.w);
   // ---- friendlies until the World Cup (warm-ups in early June)
   for (let md = 22; md < 34; md++) { const d = wDate(Y, md); tick(d); friendlies(d, new Set()); }
   // ---- the World Cup
   const field = qual.flatMap(q => q.direct).concat(po.winners), preWC = { ...elo };
-  const draw = wDraw(R, field, elo), host = WHOST[k % WHOST.length];
+  const NG = M.G, draw = wDraw(R, field, elo, NG), host = WHOST[k % WHOST.length];
   const gg = [];
   draw.groups.forEach((g, gi) => [[0, 1, 2, 3], [0, 2, 1, 3], [0, 3, 1, 2]].forEach(([a, b, x, y], md) => [[a, b], [x, y]].forEach(([i, j]) => {
     const d = Date.UTC(wcY, 5, 11 + md * 6 + (gi % 3)); const gm = { date: d, comp: "wg", grp: gi, ...wPlay(R, elo, g[i], g[j], 0) }; gg.push(gm); games.push(gm);
   })));
   const tables = draw.groups.map((g, gi) => wTable(g, gg.filter(x => x.grp === gi), elo));
-  const thirds = tables.map((T, gi) => ({ ...T[2], gi })).sort((a, b) => b.pts - a.pts || (b.pf - b.pa) - (a.pf - a.pa) || b.pf - a.pf || elo[b.t] - elo[a.t]).slice(0, 8);
-  const tSlots = WT48.map((s, i) => s === "T" ? { i, opp: WL.indexOf(WT48[i - 1][0]) } : null).filter(Boolean), asg = [];
-  const fit = (k2, used) => { if (k2 === tSlots.length) return true; for (let j = 0; j < thirds.length; j++) { if (used & (1 << j) || thirds[j].gi === tSlots[k2].opp) continue; asg[k2] = j; if (fit(k2 + 1, used | (1 << j))) return true; } return false; };
-  if (!fit(0, 0)) thirds.forEach((_, j) => asg[j] = j);
-  let ti = 0; const slot = WT48.map(s => s === "T" ? { t: thirds[asg[ti]].t, lab: `3${WL[thirds[asg[ti++]].gi]}` } : { t: tables[WL.indexOf(s[0])][+s[1] - 1].t, lab: s });
-  const lab = {}; slot.forEach(x => lab[x.t] = x.lab);
-  const RN = ["Round of 32", "Round of 16", "Quarterfinals", "Semifinals", "Final"], RD = [[5, 28, 3], [6, 4, 2], [6, 9, 2], [6, 14, 1], [6, 19, 1]];
-  const ko = []; let cur = slot.map(x => x.t);
-  RN.forEach((nm, ri) => {
-    const rnd = [];
-    for (let m = 0; m < cur.length / 2; m++) { const d = Date.UTC(wcY, RD[ri][0], RD[ri][1] + Math.floor(m / RD[ri][2])); const g = { date: d, comp: "wk", round: nm, site: ri === 4 ? host : "", ...wPlay(R, elo, cur[2 * m], cur[2 * m + 1], 0, true) }; rnd.push(g); games.push(g); }
-    if (ri === 3) { const L = rnd.map(g => g.w === g.h ? g.v : g.h); ko.third = { date: Date.UTC(wcY, 6, 18), comp: "wk", round: "Third place", ...wPlay(R, elo, L[0], L[1], 0, true) }; games.push(ko.third); }
-    ko.push(rnd); cur = rnd.map(g => g.w);
-  });
   const fin = {}; nAll().forEach(t => fin[t] = 0); field.forEach(t => fin[t] = 1);
-  ko.forEach((rnd, ri) => rnd.forEach(g => { const l = g.w === g.h ? g.v : g.h; if (ri < 3) fin[l] = ri + 2; }));
+  const at = sl => tables[WL.indexOf(sl[0])][+sl[1] - 1].t, LVL = { "Round of 32": 2, "Round of 16": 3, Quarterfinals: 4 };
+  let thirds = [], lab = {}, ko = [], pools = null;
+  const knockout = (slot, RN, RD) => {
+    slot.forEach(x => lab[x.t] = x.lab); let cur = slot.map(x => x.t);
+    RN.forEach((nm, ri) => {
+      const rnd = [];
+      for (let m = 0; m < cur.length / 2; m++) { const d = Date.UTC(wcY, RD[ri][0], RD[ri][1] + Math.floor(m / RD[ri][2])); const g = { date: d, comp: "wk", round: nm, site: ri === RN.length - 1 ? host : "", ...wPlay(R, elo, cur[2 * m], cur[2 * m + 1], 0, true) }; rnd.push(g); games.push(g); }
+      if (ri === RN.length - 2) { const L = rnd.map(g => g.w === g.h ? g.v : g.h); ko.third = { date: Date.UTC(wcY, 6, 18), comp: "wk", round: "Third place", ...wPlay(R, elo, L[0], L[1], 0, true) }; games.push(ko.third); }
+      rnd.forEach(g => { if (LVL[nm]) fin[g.w === g.h ? g.v : g.h] = LVL[nm]; });
+      ko.push(rnd); cur = rnd.map(g => g.w);
+    });
+  };
+  if (c.size === 48) {   // 12 groups; the top two and the eight best thirds (kept away from their own group winner) make a 32-team knockout
+    thirds = tables.map((T, gi) => ({ ...T[2], gi })).sort((a, b) => b.pts - a.pts || (b.pf - b.pa) - (a.pf - a.pa) || b.pf - a.pf || elo[b.t] - elo[a.t]).slice(0, 8);
+    const tSlots = WT48.map((s2, i) => s2 === "T" ? { i, opp: WL.indexOf(WT48[i - 1][0]) } : null).filter(Boolean), asg = [];
+    const fit = (k2, used) => { if (k2 === tSlots.length) return true; for (let j = 0; j < thirds.length; j++) { if (used & (1 << j) || thirds[j].gi === tSlots[k2].opp) continue; asg[k2] = j; if (fit(k2 + 1, used | (1 << j))) return true; } return false; };
+    if (!fit(0, 0)) thirds.forEach((_, j) => asg[j] = j);
+    let ti = 0;
+    knockout(WT48.map(s2 => s2 === "T" ? { t: thirds[asg[ti]].t, lab: `3${WL[thirds[asg[ti++]].gi]}` } : { t: at(s2), lab: s2 }),
+      ["Round of 32", "Round of 16", "Quarterfinals", "Semifinals", "Final"], [[5, 28, 3], [6, 4, 2], [6, 9, 2], [6, 14, 1], [6, 19, 1]]);
+  } else if (c.size === 32) {   // 8 groups; the top two make a 16-team knockout, group winners against runners-up
+    knockout(["A1", "B2", "C1", "D2", "E1", "F2", "G1", "H2", "B1", "A2", "D1", "C2", "F1", "E2", "H1", "G2"].map(s2 => ({ t: at(s2), lab: s2 })),
+      ["Round of 16", "Quarterfinals", "Semifinals", "Final"], [[5, 29, 2], [6, 4, 2], [6, 10, 1], [6, 19, 1]]);
+  } else {   // 1974 and 1978: 4 groups, then two second-round pools of four; pool winners play the final, runners-up for third
+    pools = [["A1", "B2", "C1", "D2"], ["B1", "A2", "D1", "C2"]].map(L => ({ ids: L.map(at), labs: L, games: [] }));
+    pools.forEach(P2 => P2.labs.forEach((l, i) => lab[P2.ids[i]] = l));
+    pools.forEach((P2, pi) => [[0, 1, 2, 3], [0, 2, 1, 3], [0, 3, 1, 2]].forEach(([a, b, x, y], md) => [[a, b], [x, y]].forEach(([i, j]) => {
+      const g = { date: Date.UTC(wcY, 5, 30 + md * 4 + pi), comp: "wp", grp: pi, ...wPlay(R, elo, P2.ids[i], P2.ids[j], 0) }; P2.games.push(g); games.push(g);
+    })));
+    pools.forEach(P2 => { P2.table = wTable(P2.ids, P2.games, elo); P2.table.slice(2).forEach(r => fin[r.t] = 4); });
+    ko.third = { date: Date.UTC(wcY, 6, 18), comp: "wk", round: "Third place", ...wPlay(R, elo, pools[0].table[1].t, pools[1].table[1].t, 0, true) }; games.push(ko.third);
+    const g = { date: Date.UTC(wcY, 6, 19), comp: "wk", round: "Final", site: host, ...wPlay(R, elo, pools[0].table[0].t, pools[1].table[0].t, 0, true) }; games.push(g); ko.push([g]);
+  }
   fin[ko.third.w] = 6; fin[ko.third.w === ko.third.h ? ko.third.v : ko.third.h] = 5;
-  const F = ko[4][0]; fin[F.w] = 8; fin[F.w === F.h ? F.v : F.h] = 7;
-  const wc = { year: wcY, host, field, draw, gg, tables, thirds, lab, ko, champ: F.w, final: F, preWC };
+  const F = ko[ko.length - 1][0]; fin[F.w] = 8; fin[F.w === F.h ? F.v : F.h] = 7;
+  const wc = { year: wcY, host, field, draw, gg, tables, thirds, lab, ko, pools, champ: F.w, final: F, preWC, size: c.size };
   // ---- friendlies after the World Cup
   for (let md = 34; md < 40; md++) { const d = wDate(Y, md); tick(d); friendlies(d, new Set()); }
   const perfNext = feds.map(f => f.ids.reduce((s, t) => s + fin[t], 0));
@@ -4020,18 +4054,18 @@ function viewWC(tab) {
   const c = wstate.cfg, run = wstate.run;
   $("#rail").hidden = false;
   $("#tabs").innerHTML = WTABS.map(([k, l]) => `<button role="tab" aria-selected="${k === wstate.tab}" data-wtab="${k}">${l}</button>`).join("");
-  $("#sub").textContent = `World Cup: ${nAll().length} programs in ${wFeds().length} federations, qualifying and friendlies, a 48-team World Cup every four years (${run.cycles.map(x => x.wcY).join(", ")}).`;
-  $("#tally").innerHTML = `<div><b>${nAll().length}</b><span>Teams</span></div><div><b>${wFeds().length}</b><span>Federations</span></div><div><b>48</b><span>Finals</span></div><div><b>${c.cups}</b><span>World Cups</span></div>`;
+  $("#sub").textContent = `World Cup: ${nAll().length} programs in ${wFeds().length} federations, qualifying and friendlies, a ${c.size}-team World Cup every four years (${run.cycles.map(x => x.wcY).join(", ")}).`;
+  $("#tally").innerHTML = `<div><b>${nAll().length}</b><span>Teams</span></div><div><b>${wFeds().length}</b><span>Federations</span></div><div><b>${c.size}</b><span>Finals</span></div><div><b>${c.cups}</b><span>World Cups</span></div>`;
   ({ overview: wOverview, qualifying: wQualView, worldcup: wCupView, rankings: wRankView, history: wHistView, schedule: wSchedView })[wstate.tab]();
 }
-const wSeg = (name, opts, cur) => `<div class="seg" role="group">${Object.entries(opts).map(([k, l]) => `<button data-wset="${name}" data-wval="${k}" aria-pressed="${k === String(cur)}">${esc(l)}</button>`).join("")}</div>`;
+const wSeg = (name, opts, cur) => `<div class="seg" role="group">${(Array.isArray(opts) ? opts : Object.entries(opts)).map(([k, l]) => `<button data-wset="${name}" data-wval="${k}" aria-pressed="${k === String(cur)}">${esc(l)}</button>`).join("")}</div>`;
 const wControls = () => `<div class="actions"><button class="btn" data-wact="sim">Simulate a new history</button>
   <label class="small muted">Seed <input id="wSeed" type="number" value="${wstate.run.seed}" style="width:110px"></label><button class="btn ghost" data-wact="seed">Replay seed</button></div>`;
 const wCycPills = () => bPills("wcyc", wstate.run.cycles.map(x => `${x.wcY} cycle`), wstate.cyc);
 const wNm = t => esc(TEAM[t].name);
 const wRec = r => `${r.w}-${r.l}${r.d ? "-" + r.d : ""}`;
 const wScore = (g, t) => bTot(g, t);
-const wFinChip = lv => lv ? `<span class="chip" style="background:${WFCOL[lv]};color:${lv >= 5 ? "#fff" : "var(--ink)"}">${esc(WFIN[lv])}</span>` : "";
+const wFinChip = lv => lv ? `<span class="chip" style="background:${WFCOL[lv]};color:${lv >= 5 ? "#fff" : "var(--ink)"}">${esc(wFinL(lv))}</span>` : "";
 function wOverview() {
   const c = wstate.cfg, run = wstate.run, feds = wFeds();
   const winRows = run.cycles.map(cy => { const F = cy.wc.final, o = F.w === F.h ? F.v : F.h, T = cy.wc.ko.third; return `<tr><td class="n">${cy.wcY}</td><td>${tn(cy.wc.champ)}<div class="small muted">${esc(wFed(cy.wc.champ))}</div></td><td class="small">beat ${wNm(o)} ${wScore(F, F.w)}-${wScore(F, o)}${bOTn(F)}</td><td class="small">${wNm(T.w)}</td><td class="small muted">${esc(cy.wc.host)}</td></tr>`; }).join("");
@@ -4042,8 +4076,10 @@ function wOverview() {
     <div class="opts">
       <div class="opt"><span class="lab">World Cups</span>${wSeg("cups", { 1: "1", 2: "2", 3: "3", 5: "5" }, c.cups)}
         <div class="hint">Four years each: ${run.cycles.map(x => `${x.Y}-${String(x.wcY).slice(2)}`).join(", ")}.</div></div>
+      <div class="opt"><span class="lab">Finals format</span>${wSeg("size", [["48", "48 teams"], ["32", "32 teams"], ["16", "16, two pools"]], c.size)}
+        <div class="hint">${{ 48: "Since 2026: 12 groups of 4, then the top two and the eight best thirds in a 32-team knockout.", 32: "1998 to 2022: 8 groups of 4, then the top two in a 16-team knockout.", 16: "1974 and 1978: 4 groups of 4, then the top two into two second-round pools of 4; the pool winners play the final, the runners-up for third." }[c.size]} ${WFMT[c.size].direct} direct places and ${WFMT[c.size].po} playoff teams for the last ${WFMT[c.size].pw}.</div></div>
       <div class="opt"><span class="lab">Places per federation</span>${wSeg("slots", { strength: "By strength", fixed: "Fixed (original plan)" }, c.slots)}
-        <div class="hint">${c.slots === "strength" ? "Every cycle the 44 direct and 12 playoff places follow where the best teams are: each team counts by how likely it is to rank in the top 48, and after a World Cup a third of the weight is how far each federation's teams went." : "The original split every cycle: Big Ten and SEC 10 + 1, ACC and Big 12 6 + 2, the American 3 + 1, and so on down to the Independents' 1."}</div></div>
+        <div class="hint">${c.slots === "strength" ? `Every cycle the ${WFMT[c.size].direct} direct and ${WFMT[c.size].po} playoff places follow where the best teams are: each team counts by how likely it is to rank in the top ${c.size}, and after a World Cup a third of the weight is how far each federation's teams went.` : `The original split every cycle: Big Ten and SEC 10 + 1, ACC and Big 12 6 + 2, the American 3 + 1, and so on down to the Independents' 1${c.size < 48 ? `, scaled down to ${WFMT[c.size].direct} direct places (every federation keeps at least one)` : ""}.`}</div></div>
       <div class="opt"><span class="lab">Friendlies</span>${wSeg("friendlies", { on: "Every open window", off: "None" }, c.friendlies)}
         <div class="hint">${c.friendlies === "on" ? "Any team without a game on a matchday plays a friendly against a similar-rated team, preferably from another federation. Friendlies move the world ranking." : "Only competitive games: qualifying, the playoff and the World Cup."}</div></div>
     </div></section>
@@ -4053,8 +4089,8 @@ function wOverview() {
       <p class="small muted">Most titles: ${Object.entries(titles).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${wNm(t)} ${n}`).join(", ")}.</p></section>
     <section class="card"><h2>How it works</h2>
       <p class="small">The ${feds.length} conferences are the federations (Notre Dame and UConn are the Independents). Each cycle every federation draws its teams into qualifying groups by rating pots: leagues of up to 10 play as one table (like South America), bigger federations split into groups of 5 or 6. Everyone plays home and away in the international windows (two matchdays each in March, June, September, October and November), spread across years one and two; friendlies fill the open matchdays.</p>
-      <p class="small">No overtime in group play: 3 points for a win, 1 for a tie. Each federation ranks its teams (group finish, then points per game, point difference) and its top finishers go straight to the World Cup; the next ones go to the intercontinental playoff in March of year three, where 12 teams play for the last 4 places (the top four by rating wait in the second round).</p>
-      <p class="small">The World Cup is the summer of year four: 48 teams drawn by world ranking into 12 groups of 4 (one per federation per group where it can), 3 games each, then the top two and the eight best third-place teams make a 32-team knockout at neutral sites. Knockouts that end level go to overtime. Ratings carry across years, pulled a third of the way back to each program's level every January.</p></section>
+      <p class="small">No overtime in group play: 3 points for a win, 1 for a tie. Each federation ranks its teams (group finish, then points per game, point difference) and its top finishers go straight to the World Cup; the next ones go to the intercontinental playoff in March of year three, where ${WFMT[c.size].po} teams play for the last ${WFMT[c.size].pw} places${c.size === 48 ? " (the top four by rating wait in the second round)" : " (best against worst, one game each)"}.</p>
+      <p class="small">The World Cup is the summer of year four: ${c.size} teams drawn by world ranking into ${WFMT[c.size].G} groups of 4 (one per federation per group where it can), 3 games each, then ${{ 48: "the top two and the eight best third-place teams make a 32-team knockout", 32: "the top two make a 16-team knockout", 16: "the top two go into two second-round pools of four; the pool winners meet in the final" }[c.size]} at neutral sites. Knockouts that end level go to overtime. Ratings carry across years, pulled a third of the way back to each program's level every January.</p></section>
   </div>
   <section class="card"><h2>Places per federation</h2><p class="small muted">Direct places + playoff places, each cycle.</p><div class="tw"><table><thead><tr><th>Federation</th><th class="n">Teams</th>${run.cycles.map(cy => `<th class="n">${cy.wcY}</th>`).join("")}<th class="n">Teams at the finals, total</th></tr></thead><tbody>${slotRows}</tbody></table></div></section>`;
 }
@@ -4068,7 +4104,7 @@ function wQualView() {
   if (fi === feds.length) {
     const P = cy.po, sd = {}; P.seeds.forEach((t, i) => sd[t] = i + 1);
     const node = (g, kids) => ({ rows: [g.h, g.v].map(t => ({ t, seed: sd[t], sc: wScore(g, t), win: g.w === t })), note: `${g.round} · ${fmtDate(g.date)}${g.ot ? " · OT" : ""}`, kids });
-    body = `<section class="card"><h2>${cy.Y + 2} intercontinental playoff</h2><p class="small muted">The 12 playoff teams by rating; the top four wait for the first-round winners. One game at a neutral site, overtime if level. Winners go to the World Cup.</p>
+    body = `<section class="card"><h2>${cy.Y + 2} intercontinental playoff</h2><p class="small muted">The ${P.seeds.length} playoff teams by rating; ${P.r1.length ? "the top four wait for the first-round winners" : "best against worst"}. One game at a neutral site, overtime if level. Winners go to the World Cup.</p>
       ${P.r2.map((g, i) => `<div class="bk">${bTree(node(g, P.r1[i] ? [node(P.r1[i], [])] : []), 220)}</div>`).join("")}
       <h3>The field</h3><p class="small">${P.seeds.map((t, i) => `${i + 1}. ${wNm(t)} (${esc(wFed(t))})`).join(" · ")}</p></section>`;
   } else {
@@ -4082,15 +4118,20 @@ function wQualView() {
 }
 function wCupView() {
   const run = wstate.run, cy = run.cycles[wstate.cyc], W = cy.wc, ko = W.ko;
-  const node = (ri, m) => { const g = ko[ri][m]; return { rows: [g.h, g.v].map(t => ({ t, seed: ri === 0 ? W.lab[t] : null, sc: wScore(g, t), win: g.w === t })), note: `${g.round} · ${fmtDate(g.date)}${g.ot ? " · OT" : ""}${g.site ? " · " + esc(g.site) : ""}`, kids: ri ? [node(ri - 1, 2 * m), node(ri - 1, 2 * m + 1)] : [] }; };
+  const top = ko.length - 1, node = (ri, m) => { const g = ko[ri][m]; return { rows: [g.h, g.v].map(t => ({ t, seed: ri === 0 ? W.lab[t] : null, sc: wScore(g, t), win: g.w === t })), note: `${g.round} · ${fmtDate(g.date)}${g.ot ? " · OT" : ""}${g.site ? " · " + esc(g.site) : ""}`, kids: ri ? [node(ri - 1, 2 * m), node(ri - 1, 2 * m + 1)] : [] }; };
   const adv = t => { const T = W.tables.find(x => x.some(r => r.t === t)), p = T.findIndex(r => r.t === t); return p < 2 ? '<span class="chip">Through</span>' : p === 2 && W.thirds.some(x => x.t === t) ? '<span class="chip">Best 3rd</span>' : ""; };
   const T3 = ko.third, F = W.final, o = F.w === F.h ? F.v : F.h;
+  const pmark = (P2, t) => { const p = P2.table.findIndex(r => r.t === t); return p === 0 ? '<span class="chip">Final</span>' : p === 1 ? '<span class="chip soon">3rd place game</span>' : ""; };
+  const stage = W.pools ? `<h2>Second round</h2><p class="small muted">The group winners and runners-up in two pools of four, one game each. Pool winners play the final; runners-up play for third.</p>
+      <div class="grid2">${W.pools.map((P2, pi) => wGroupCard(`Pool ${pi + 1}`, P2.table, t => `<span class="small muted">&nbsp;${W.lab[t]}</span>${pmark(P2, t)}`)).join("")}</div>
+      <div class="bk">${bTree({ rows: [F.h, F.v].map(t => ({ t, seed: W.lab[t], sc: wScore(F, t), win: F.w === t })), note: `Final · ${fmtDate(F.date)}${F.ot ? " · OT" : ""} · ${esc(F.site)}`, kids: [] }, 220)}</div>`
+    : `<div class="bk">${bTree(node(top, 0), 186)}</div>
+      <p class="small muted">${W.size === 48 ? "A1 = winner of Group A, 3C = a best third-place team from Group C (kept away from its own group winner). " : "A1 = winner of Group A, B2 = runner-up of Group B. "}Neutral sites; level games go to overtime.</p>`;
   $("#main").innerHTML = `${wControls()}${wCycPills()}
     <section class="card"><h2>${W.year} World Cup</h2>
       <p class="small"><span class="ncn">Champion: ${tn(W.champ)}</span> <span class="muted">· beat ${wNm(o)} ${wScore(F, F.w)}-${wScore(F, o)}${bOTn(F)} on ${fmtDate(F.date)} at ${esc(W.host)} · third: ${wNm(T3.w)} (${wScore(T3, T3.w)}-${wScore(T3, T3.w === T3.h ? T3.v : T3.h)})</span></p>
-      <div class="bk">${bTree(node(4, 0), 186)}</div>
-      <p class="small muted">A1 = winner of Group A, 3C = a best third-place team from Group C (kept away from its own group winner). Neutral sites; level games go to overtime.</p></section>
-    <h2>Groups</h2><p class="small muted">Drawn ${fmtDate(Date.UTC(W.year - 1, 11, 5))} from four pots by world ranking. 3 points a win, 1 a tie; the top two and the eight best third-place teams go through.</p>
+      ${stage}</section>
+    <h2>Groups</h2><p class="small muted">Drawn ${fmtDate(Date.UTC(W.year - 1, 11, 5))} from four pots by world ranking. 3 points a win, 1 a tie; the top two${W.size === 48 ? " and the eight best third-place teams" : ""} go through.</p>
     <div class="grid2">${W.tables.map((T, gi) => wGroupCard(`Group ${WL[gi]}`, T, adv)).join("")}</div>`;
 }
 function wRankView() {
@@ -4108,24 +4149,24 @@ function wHistView() {
   const run = wstate.run, ids = nAll().filter(t => run.cycles.some(cy => cy.fin[t]));
   const score = t => run.cycles.reduce((s, cy) => s + (cy.fin[t] ? 2 ** cy.fin[t] : 0), 0);
   ids.sort((a, b) => score(b) - score(a) || TEAM[b].elo - TEAM[a].elo);
-  $("#main").innerHTML = `${wControls()}<p class="muted small">Every team that reached a World Cup and how far it went: G group stage, 32 / 16 round of 32 / 16, QF quarterfinals, 4th / 3rd, RU runner-up, W champion. Tap a team for its schedule.</p>
+  $("#main").innerHTML = `${wControls()}<p class="muted small">Every team that reached a World Cup and how far it went: G group stage, 32 / 16 round of 32 / 16, QF ${wstate.cfg.size === 16 ? "second-round pool" : "quarterfinals"}, 4th / 3rd, RU runner-up, W champion. Tap a team for its schedule.</p>
     <div class="tw"><table><thead><tr><th>Team</th><th>Federation</th>${run.cycles.map(cy => `<th class="n">${cy.wcY}</th>`).join("")}<th class="n">Apps</th></tr></thead><tbody>${ids.map(t => `<tr class="click" data-wteam="${t}"><td style="white-space:nowrap">${tn(t)}</td><td class="small">${esc(wFed(t))}</td>${run.cycles.map(cy => { const lv = cy.fin[t]; return `<td class="n" style="background:${WFCOL[lv]};color:${lv >= 5 ? "#fff" : "var(--ink)"};font-size:12px">${WFS[lv]}</td>`; }).join("")}<td class="n">${run.cycles.filter(cy => cy.fin[t]).length}</td></tr>`).join("")}</tbody></table></div>`;
 }
 function wSchedView() {
   const run = wstate.run, cy = run.cycles[wstate.cyc], id = wstate.team, fed = wFed(id), q = cy.qual.find(x => x.name === fed);
-  const typ = g => g.comp === "fr" ? "Friendly" : g.comp === "q" ? `Qualifying${q.groups.length > 1 ? ` · Group ${WL[g.grp]}` : ""}` : g.comp === "po" ? `Playoff · ${g.round}` : g.comp === "wg" ? `World Cup · Group ${WL[g.grp]}` : `World Cup · ${g.round}`;
+  const typ = g => g.comp === "fr" ? "Friendly" : g.comp === "q" ? `Qualifying${q.groups.length > 1 ? ` · Group ${WL[g.grp]}` : ""}` : g.comp === "po" ? `Playoff · ${g.round}` : g.comp === "wg" ? `World Cup · Group ${WL[g.grp]}` : g.comp === "wp" ? `World Cup · Pool ${g.grp + 1}` : `World Cup · ${g.round}`;
   const rec = { w: 0, l: 0, d: 0 }, rows = cy.games.filter(g => g.h === id || g.v === id).map(g => {
     const me = g.h === id, o = me ? g.v : g.h, my = wScore(g, id), th = wScore(g, o), res = g.w === id ? "w" : g.w ? "l" : "d"; rec[res]++;
     return schedRow("—", `${fmtDate(g.date)} '${String(new Date(g.date).getUTCFullYear()).slice(2)}`, g.n ? "vs" : me ? "vs" : "@", o, [g.n ? (g.site ? `Neutral site · ${g.site}` : "Neutral site") : "", g.ot ? `After overtime (${me ? g.hs : g.vs}-${me ? g.vs : g.hs} in regulation)` : ""].filter(Boolean).join(" · "), typ(g), my, th, wRec(rec), res === "d" ? "T" : res.toUpperCase());
   });
   const qr = q.rank.findIndex(r => r.t === id), r0 = q.rank[qr], ord = nAll().slice().sort((a, b) => cy.end[b] - cy.end[a]), ord0 = nAll().slice().sort((a, b) => cy.start[b] - cy.start[a]);
-  const path = run.cycles.map(c2 => `${c2.wcY}: ${WFIN[c2.fin[id]]}`).join("<br>");
+  const path = run.cycles.map(c2 => `${c2.wcY}: ${wFinL(c2.fin[id])}`).join("<br>");
   $("#main").innerHTML = `${wControls()}${wCycPills()}
     <div class="actions"><select id="wTeamPick" aria-label="Team">${nAll().slice().sort((a, b) => TEAM[a].name.localeCompare(TEAM[b].name)).map(t => `<option value="${t}" ${t === id ? "selected" : ""}>${esc(TEAM[t].name)}</option>`).join("")}</select></div>
     <div class="grid2"><section class="card"><h2>${tn(id)}</h2>
       <table><tbody><tr><td>Federation</td><td>${esc(fed)}</td></tr>
         <tr><td>Qualifying</td><td>${q.groups.length > 1 ? `Group ${WL[r0.gi]}, ` : ""}${bOrd(r0.pos + 1)} (${r0.w}-${r0.l}-${r0.d}, ${r0.pts} pts); ${bOrd(qr + 1)} in the ${esc(fed)}: ${q.direct.includes(id) ? "qualified" : q.po.includes(id) ? (cy.po.winners.includes(id) ? "won its playoff" : "lost in the playoff") : "out"}</td></tr>
-        <tr><td>${cy.wcY} World Cup</td><td>${WFIN[cy.fin[id]]}</td></tr>
+        <tr><td>${cy.wcY} World Cup</td><td>${wFinL(cy.fin[id])}</td></tr>
         <tr><td>All games</td><td>${wRec(rec)}</td></tr>
         <tr><td>World ranking</td><td>${ord0.indexOf(id) + 1} → ${ord.indexOf(id) + 1}</td></tr></tbody></table>
       <h3>Every World Cup</h3><p class="small">${path}</p></section>
@@ -4138,7 +4179,7 @@ document.addEventListener("click", e => {
   if (t.dataset.wfed != null) { wstate.fed = +t.dataset.wfed; viewWC(); return; }
   if (t.dataset.wteam) { wstate.team = t.dataset.wteam; location.hash = "#worldcup/schedule"; return; }
   const c = wstate.cfg;
-  if (t.dataset.wset) { const k = t.dataset.wset, v = t.dataset.wval; c[k] = k === "cups" ? +v : v; wApply(); return; }
+  if (t.dataset.wset) { const k = t.dataset.wset, v = t.dataset.wval; c[k] = k === "cups" || k === "size" ? +v : v; wApply(); return; }
   const act = t.dataset.wact;
   if (act === "sim") { wstate.run = wRun(c, (Math.random() * 1e9) | 0); viewWC(); }
   if (act === "seed") { const v = parseInt($("#wSeed").value, 10); if (Number.isFinite(v)) { wstate.run = wRun(c, v); viewWC(); } }
