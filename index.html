@@ -49,7 +49,12 @@ p.lead { color: var(--muted); margin: 0 0 14px; max-width: 70ch; }
 .tally span { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; opacity: .75; }
 
 .rail { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
-.rail .wrap { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.rail .wrap { display: flex; align-items: stretch; }
+.rail .tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+.rail .back { display: flex; align-items: center; gap: 6px; flex: none; padding: 12px 14px 10px 0; margin-right: 8px; border-right: 1px solid var(--line);
+  font-family: var(--data); font-weight: 600; font-size: 15px; letter-spacing: .04em; text-transform: uppercase; color: var(--turf); text-decoration: none; white-space: nowrap; }
+.rail .back:hover { color: var(--pylon); }
+@media (max-width: 640px) { .rail .back .lbl { display: none; } .rail .back { padding-right: 10px; } }
 .rail button { border: 0; background: none; padding: 12px 12px 10px; font-family: var(--data); font-weight: 600; font-size: 15px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); border-bottom: 3px solid transparent; cursor: pointer; white-space: nowrap; }
 .rail button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--pylon); }
 main { padding-block: 20px 60px; }
@@ -127,7 +132,10 @@ tr.click:hover td { background: var(--turf-soft); }
     <div class="tally" id="tally"></div>
   </div>
 </header>
-<nav class="rail" id="rail" hidden><div class="wrap" role="tablist" id="tabs"></div></nav>
+<nav class="rail" id="rail" hidden><div class="wrap">
+  <a class="back" href="#home" aria-label="Back to all scenarios"><span aria-hidden="true">&larr;</span><span class="lbl">All scenarios</span></a>
+  <div class="tabs" role="tablist" id="tabs"></div>
+</div></nav>
 <main class="wrap" id="main"></main>
 <footer class="wrap foot">
   Ratings and team data come from the <a href="https://zachzc3.github.io/cfb-cross-era-sim/">Cross-Era College Football Simulator</a> (CollegeFootballData.com).
