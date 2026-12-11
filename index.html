@@ -855,6 +855,7 @@ const SCENARIOS = [
   { id: "pyramid", live: true, title: "The Pyramid", tag: "Premier League style", d: "Programs in levels of eight (or six), six levels deep by default and up to sixteen. Everyone plays everyone in their level home and away, 14 games, no conferences and no playoff: the table is the season. One or two up and down between every level, every year, for 10 seasons." },
   { id: "big5", live: true, title: "Big Five", tag: "European style", d: "Five regional leagues, like five countries, each with a Premier and a Division One of eight (add a Division Two for 120 programs) and promotion and relegation inside the league. Three points for a win, one for a tie. Every league has its own FA Cup-style cup where the big clubs come in late, and the best clubs meet in three continental knockouts: the National League, the American League and the Washington League. Ten seasons in a row." },
   { id: "worldcup", live: true, title: "CFB World Cup", tag: "Every four years", d: "The conferences are federations. Each draws its teams into qualifying groups and plays them out home and away over two years in international windows, with friendlies in between; the stronger the federation, the more places it gets. Every four years 48 teams meet: 12 groups of four, then a 32-team knockout." },
+  { id: "swiss", live: true, title: "Swiss-System Season", tag: "No fixed schedule", d: "No conferences and no schedule set in advance: every Saturday teams play someone with the same record they haven't met, like the Champions League's league phase. After 12 rounds one table seeds a 24-team playoff." },
   { id: "pcsa2032", title: "2032 Under the PCSA", tag: "Projection", d: "If the Protect College Sports Act becomes law: 19-team caps, the $700 million rule and what the map looks like in 2032." },
 ];
 function viewHome() {
@@ -4187,6 +4188,227 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("change", e => { if (e.target.id === "wTeamPick" && wstate) { wstate.team = e.target.value; wSchedView(); } });
 
+// ====================== Swiss-System Season: no conferences, no fixed schedule ======================
+// Every week teams with the same record play each other (no rematches, home and away kept even), like chess opens and the
+// Champions League's league phase. After 9 or 12 rounds one big table decides a playoff of 12, 16 or 24.
+const ZKEY = "cfbiyki.swiss.v1";
+const ZDEF = { field: "all", rounds: 12, playoff: 24, pairing: "dutch", seasons: 5 };
+const ZQF = ["Rose Bowl, Pasadena, CA", "Sugar Bowl, New Orleans, LA", "Orange Bowl, Miami Gardens, FL", "Cotton Bowl, Arlington, TX"];
+const ZSF = ["Peach Bowl, Atlanta, GA", "Fiesta Bowl, Glendale, AZ"];
+const ZFIN = ["Mercedes-Benz Stadium, Atlanta, GA", "Hard Rock Stadium, Miami Gardens, FL", "NRG Stadium, Houston, TX", "Allegiant Stadium, Las Vegas, NV", "Caesars Superdome, New Orleans, LA"];
+const ZLV = ["Missed the playoff", "First round", "Second round", "Quarterfinals", "Semifinals", "Runner-up", "Champion"];
+const ZLS = ["", "R1", "R2", "QF", "SF", "RU", "W"];
+const ZCOL = ["transparent", "#c9d3c6", "#b4c7a6", "#94b47f", "#6f9a5c", "#3f7f52", "#1d5e3a"];
+let zstate = null;
+function zNorm(c) {
+  c = c && typeof c === "object" ? c : {};
+  for (const [k, v] of Object.entries(ZDEF)) if (c[k] == null) c[k] = v;
+  if (!["all", "power"].includes(c.field)) c.field = "all";
+  if (![9, 12].includes(c.rounds)) c.rounds = 12;
+  if (![12, 16, 24].includes(c.playoff)) c.playoff = 24;
+  if (!["dutch", "travel"].includes(c.pairing)) c.pairing = "dutch";
+  if (![1, 5, 10].includes(c.seasons)) c.seasons = 5;
+  return c;
+}
+const zField = c => c.field === "power" ? BASE.slice() : nAll();
+const zLastSat = y => { const wd = new Date(Date.UTC(y, 10, 1)).getUTCDay(); return Date.UTC(y, 10, 1 + (4 - wd + 7) % 7 + 23); };   // the Saturday after Thanksgiving
+const zRec = s => `${s.w}-${s.l}`;
+// one round of pairings: same record first; inside a record group the top half by rating plays the bottom half (the Dutch system)
+// or the closest team; no rematches; a team that is due at home gets the home game
+function zPair(R, ids, st, elo, c) {
+  const grp = {}, pos = {}, gsz = {};
+  ids.forEach(t => (grp[st[t].w] = grp[st[t].w] || []).push(t));
+  Object.values(grp).forEach(g => { g.sort((a, b) => elo[b] - elo[a]); g.forEach((t, i) => { pos[t] = i; gsz[t] = g.length; }); });
+  const score = (a, b) => {
+    if (st[a].opp.has(b)) return null;
+    const dw = Math.abs(st[a].w - st[b].w); let s = -1000 * dw * dw;
+    if (!dw) s -= c.pairing === "travel" ? tmiles(a, b) / 25 : 6 * Math.abs(Math.abs(pos[a] - pos[b]) - gsz[a] / 2);
+    else s -= Math.abs(elo[a] - elo[b]) / 40;
+    const da = st[a].h - st[a].a, db = st[b].h - st[b].a; if (da === db && da !== 0) s -= 5;
+    return s + R() * 0.5;
+  };
+  const { pairs, left } = nMatch(R.shuffle(ids.slice()), score);
+  if (left.length) throw new Error("swiss pairing left " + left.length);
+  return pairs.map(([a, b]) => {
+    const da = st[a].h - st[a].a, db = st[b].h - st[b].a;
+    const h = da < db ? a : db < da ? b : st[a].last > 0 ? b : st[b].last > 0 ? a : R() < 0.5 ? a : b;
+    return [h, h === a ? b : a];
+  });
+}
+function zTable(ids, st, elo) {
+  ids.forEach(t => { st[t].buch = [...st[t].opp].reduce((s, o) => s + st[o].w, 0); });
+  return ids.slice().sort((a, b) => st[b].w - st[a].w || st[b].buch - st[a].buch || (st[b].pf - st[b].pa) - (st[a].pf - st[a].pa) || elo[b] - elo[a]);
+}
+function zSeason(R, c, y, elo) {
+  const ids = zField(c), st = {}, start = {}; ids.forEach(t => { st[t] = { w: 0, l: 0, pf: 0, pa: 0, h: 0, a: 0, opp: new Set(), last: 0 }; start[t] = elo[t]; });
+  const end = zLastSat(y), first = end - (c.rounds - 1) * 7 * DAY, rounds = [];
+  for (let r = 0; r < c.rounds; r++) {
+    const date = first + r * 7 * DAY, games = [];
+    zPair(R, ids, st, elo, c).forEach(([h, v]) => {
+      const gh = zRec(st[h]), gv = zRec(st[v]), x = gGame(R, elo, h, v, 1);
+      games.push({ r, date, h, v, hs: x.sa, vs: x.sb, w: x.w, gh, gv });
+      st[h].h++; st[v].a++; st[h].last = 1; st[v].last = -1; st[h].opp.add(v); st[v].opp.add(h);
+      st[h].pf += x.sa; st[h].pa += x.sb; st[v].pf += x.sb; st[v].pa += x.sa;
+      st[x.w].w++; st[x.w === h ? v : h].l++;
+    });
+    rounds.push(games);
+  }
+  const table = zTable(ids, st, elo), N = c.playoff, seeds = table.slice(0, N), sd = {}; seeds.forEach((t, i) => sd[t] = i + 1);
+  const P = 1 << Math.ceil(Math.log2(N)), names = P === 32 ? ["First round", "Second round", "Quarterfinals", "Semifinals", "Final"] : ["First round", "Quarterfinals", "Semifinals", "Final"];
+  const fy = y + 1, dates = P === 32 ? [end + 21 * DAY, end + 28 * DAY] : [end + 21 * DAY];
+  const rds = names.map((name, i) => { const k = names.length - 1 - i; return { name, campus: k > 2, date: k > 2 ? dates[i] : [Date.UTC(fy, 0, 1), Date.UTC(fy, 0, 9), Date.UTC(fy, 0, 18)][2 - k] }; });
+  const host = ZFIN[(y - 2027) % ZFIN.length];
+  const siteOf = (rd, pos) => rd.name === "Quarterfinals" ? ZQF[pos % 4] : rd.name === "Semifinals" ? ZSF[pos % 2] : host;
+  const br = gBracket(R, elo, seeds, rds, (a, b) => sd[a] < sd[b], siteOf);
+  const fin = {}; ids.forEach(t => fin[t] = 0);
+  const lvOf = ri => { const k = names.length - 1 - ri; return k === 0 ? 5 : k === 1 ? 4 : k === 2 ? 3 : k === 3 && P === 32 ? 2 : 1; };
+  br.games.forEach(g => { const l = g.w === g.a ? g.b : g.a; fin[l] = lvOf(g.ri); });
+  fin[br.champ] = 6;
+  const perfect = table.filter(t => st[t].l === 0);
+  return { year: y, ids, st, rounds, table, seeds, sd, names, br, champ: br.champ, fin, start, end: { ...elo }, perfect, host };
+}
+function zRun(c, seed) {
+  const R = rng(seed), elo = {}; nAll().forEach(t => elo[t] = TEAM[t].elo);
+  const seasons = [];
+  for (let i = 0; i < c.seasons; i++) { seasons.push(zSeason(R, c, 2027 + i, elo)); nAll().forEach(t => elo[t] += (TEAM[t].elo - elo[t]) * D.regress); }
+  return { seed, seasons };
+}
+// ---------- Swiss: state and views ----------
+function zInit() {
+  if (zstate) return;
+  let cfg; try { cfg = JSON.parse(localStorage.getItem(ZKEY)); } catch (e) { cfg = null; }
+  cfg = zNorm(cfg); zstate = { cfg, tab: "overview", yr: 0, rd: 0, team: idOf("Michigan"), run: zRun(cfg, 2027) };
+}
+function zApply(keepSeed = true) {
+  zstate.cfg = zNorm(zstate.cfg);
+  try { localStorage.setItem(ZKEY, JSON.stringify(zstate.cfg)); } catch (e) { /* private window */ }
+  zstate.run = zRun(zstate.cfg, keepSeed ? zstate.run.seed : 2027);
+  zstate.yr = Math.min(zstate.yr, zstate.cfg.seasons - 1); zstate.rd = Math.min(zstate.rd, zstate.cfg.rounds - 1);
+  if (!zField(zstate.cfg).includes(zstate.team)) zstate.team = idOf("Michigan");
+  viewSwiss();
+}
+const ZTABS = [["overview", "Overview"], ["standings", "Standings"], ["rounds", "Rounds"], ["playoff", "Playoff"], ["history", "History"], ["schedule", "Schedules"]];
+function viewSwiss(tab) {
+  zInit(); zstate.tab = tab || zstate.tab;
+  const c = zstate.cfg, run = zstate.run, n = zField(c).length;
+  $("#rail").hidden = false;
+  $("#tabs").innerHTML = ZTABS.map(([k, l]) => `<button role="tab" aria-selected="${k === zstate.tab}" data-ztab="${k}">${l}</button>`).join("");
+  $("#sub").textContent = `Swiss-System Season: ${n} programs, no conferences, ${c.rounds} rounds paired by record, then a ${c.playoff}-team playoff (${run.seasons[0].year}${c.seasons > 1 ? "-" + String(run.seasons[c.seasons - 1].year + 1).slice(2) : ""}).`;
+  $("#tally").innerHTML = `<div><b>${n}</b><span>Teams</span></div><div><b>${c.rounds}</b><span>Rounds</span></div><div><b>${c.playoff}</b><span>Playoff</span></div><div><b>${c.seasons}</b><span>Seasons</span></div>`;
+  ({ overview: zOverview, standings: zStandView, rounds: zRoundView, playoff: zPlayView, history: zHistView, schedule: zSchedView })[zstate.tab]();
+}
+const zSeg = (name, opts, cur) => `<div class="seg" role="group">${opts.map(([k, l]) => `<button data-zset="${name}" data-zval="${k}" aria-pressed="${k === String(cur)}">${esc(l)}</button>`).join("")}</div>`;
+const zControls = () => `<div class="actions"><button class="btn" data-zact="sim">Simulate a new history</button>
+  <label class="small muted">Seed <input id="zSeed" type="number" value="${zstate.run.seed}" style="width:110px"></label><button class="btn ghost" data-zact="seed">Replay seed</button></div>`;
+const zYears = () => zstate.run.seasons.length > 1 ? bPills("zyr", zstate.run.seasons.map(s => String(s.year)), zstate.yr) : "";
+const zNm = t => esc(TEAM[t].name);
+const zByes = c => (1 << Math.ceil(Math.log2(c.playoff))) - c.playoff;
+function zOverview() {
+  const c = zstate.cfg, run = zstate.run, n = zField(c).length, byes = zByes(c);
+  const rows = run.seasons.map((s, i) => { const F = s.br.games[s.br.games.length - 1], o = F.w === F.a ? F.b : F.a, ws = F.w === F.a ? F.sa : F.sb, ls = F.w === F.a ? F.sb : F.sa;
+    return `<tr class="click" data-zyr="${i}"><td class="n">${s.year}</td><td>${tn(s.champ)}<div class="small muted">${zRec(s.st[s.champ])}, seed ${s.sd[s.champ]}</div></td><td class="small">beat ${zNm(o)} ${ws}-${ls}</td><td class="small">${zNm(s.table[0])} (${zRec(s.st[s.table[0]])})</td><td class="n">${s.perfect.length}</td></tr>`; }).join("");
+  const titles = {}; run.seasons.forEach(s => titles[s.champ] = (titles[s.champ] || 0) + 1);
+  const s0 = run.seasons[0], gap = s => { let t = 0, k = 0; s.rounds.slice(1).forEach(R2 => R2.forEach(g => { t += Math.abs(s.start[g.h] - s.start[g.v]); k++; })); return Math.round(t / k); };
+  $("#main").innerHTML = `
+  <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes replay the whole history. <button class="linkbtn" data-zact="reset">Reset to defaults</button></span></div>
+    <div class="opts">
+      <div class="opt"><span class="lab">Field</span>${zSeg("field", [["all", "All 138 FBS"], ["power", "68 power programs"]], c.field)}
+        <div class="hint">One table, no conferences.</div></div>
+      <div class="opt"><span class="lab">Rounds</span>${zSeg("rounds", [["9", "9"], ["12", "12"]], c.rounds)}
+        <div class="hint">Every Saturday from ${fmtDate(run.seasons[0].rounds[0][0].date)} to the Saturday after Thanksgiving, no off weeks.</div></div>
+      <div class="opt"><span class="lab">Playoff</span>${zSeg("playoff", [["24", "24"], ["16", "16"], ["12", "12"]], c.playoff)}
+        <div class="hint">${byes ? `The top ${byes} wait a round.` : "No byes."} Campus games until the quarterfinals, then the bowls.</div></div>
+      <div class="opt"><span class="lab">Pairing inside a record group</span>${zSeg("pairing", [["dutch", "Top half vs bottom half"], ["travel", "Closest team"]], c.pairing)}
+        <div class="hint">${c.pairing === "dutch" ? "The Dutch system from chess: the best 3-0 team plays the middle of the 3-0 group, so the giants don't meet until late." : "Teams with the same record play the nearest one they haven't played: cheaper travel and more regional games."}</div></div>
+      <div class="opt"><span class="lab">Seasons</span>${zSeg("seasons", [["1", "1"], ["5", "5"], ["10", "10"]], c.seasons)}
+        <div class="hint">Ratings carry over, a third of the way back to each program's level every offseason.</div></div>
+    </div></section>
+  ${zControls()}
+  <div class="grid2">
+    <section class="card"><h2>Champions</h2><div class="tw"><table><thead><tr><th class="n">Year</th><th>Champion</th><th>Title game</th><th>Top of the table</th><th class="n">Unbeaten</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="small muted">Most titles: ${Object.entries(titles).sort((a, b) => b[1] - a[1]).map(([t, k]) => `${zNm(t)} ${k}`).join(", ")}. Unbeaten = teams that went through every round without a loss.</p></section>
+    <section class="card"><h2>How it works</h2>
+      <p class="small">No conferences and no schedule set in advance. Round 1 pairs the top half of the ${n} programs by rating with the bottom half. From then on, every Saturday, teams play someone with the same record they haven't met yet: the 4-0 teams play each other, the 0-4 teams play each other. When a group has an odd number, one team plays up or down a group.</p>
+      <p class="small">Home and away stay even: whoever has had fewer home games hosts (if level, whoever was on the road last week). After ${c.rounds} rounds nearly every team has ${c.rounds / 2 | 0} home games, give or take one.</p>
+      <p class="small">One table ranks everyone: wins, then opponents' wins (the Buchholz score from chess, so a 10-2 team that played the 9-3s beats a 10-2 that played the 6-6s), then point margin. The top ${c.playoff} make the playoff, seeded straight from the table.</p>
+      <p class="small muted">Because the pairing chases records, the games get closer as the season goes: after round 1 the average rating gap between opponents in ${s0.year} was ${gap(s0)} Elo points.</p></section>
+  </div>`;
+}
+function zStandView() {
+  const c = zstate.cfg, s = zstate.run.seasons[zstate.yr], byes = zByes(c);
+  const rows = s.table.map((t, i) => { const x = s.st[t], pd = x.pf - x.pa, lv = s.fin[t];
+    const chip = i < byes ? '<span class="chip">Bye</span>' : i < c.playoff ? '<span class="chip soon">Playoff</span>' : "";
+    return `<tr class="click" data-zteam="${t}"${i === c.playoff || (byes && i === byes) ? ' style="border-top:2px solid #333"' : ""}><td class="n">${i + 1}</td><td><span class="ncn">${tn(t)}${chip}</span></td><td class="n"><b>${zRec(x)}</b></td><td class="n">${x.buch}</td><td class="n">${pd > 0 ? "+" : ""}${pd}</td><td class="n">${x.h}-${x.a}</td><td class="n">${Math.round(s.end[t])}</td><td class="small">${lv ? ZLV[lv] : ""}</td></tr>`; }).join("");
+  $("#main").innerHTML = `${zControls()}${zYears()}<p class="muted small">${s.year}: one table. Wins, then opponents' wins (Opp W), then point margin. Lines mark the ${byes ? "byes and the " : ""}playoff cut. Home-Away shows home games against road games. Tap a team for its schedule.</p>
+    <section class="card wct"><div class="tw"><table><thead><tr><th class="n">#</th><th>Team</th><th class="n">W-L</th><th class="n">Opp W</th><th class="n">Margin</th><th class="n">Home-Away</th><th class="n">Rating</th><th>Playoff</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+}
+function zRoundView() {
+  const c = zstate.cfg, s = zstate.run.seasons[zstate.yr], r = Math.min(zstate.rd, s.rounds.length - 1), games = s.rounds[r];
+  const key = g => { const [a, b] = [g.gh, g.gv].map(x => +x.split("-")[0]); return Math.max(a, b) * 100 + Math.min(a, b); };
+  const groups = {}; games.forEach(g => (groups[key(g)] = groups[key(g)] || []).push(g));
+  const cards = Object.keys(groups).map(Number).sort((a, b) => b - a).map(k => {
+    const G = groups[k].sort((a, b) => Math.max(s.start[b.h], s.start[b.v]) - Math.max(s.start[a.h], s.start[a.v])), g0 = G[0], same = g0.gh === g0.gv;
+    const title = same ? `${g0.gh} against ${g0.gh}` : `${[g0.gh, g0.gv].sort().reverse().join(" against ")} (one plays ${+g0.gh.split("-")[0] > +g0.gv.split("-")[0] ? "down" : "up"})`;
+    return `<section class="card wct"><h3>${title}</h3><div class="tw"><table><tbody>${G.map(g => `<tr><td><span class="ncn">${tn(g.v)}<span class="small muted">&nbsp;${g.gv}</span></span></td><td class="n ${g.w === g.v ? "W" : ""}">${g.vs}</td><td class="small muted">@</td><td class="n ${g.w === g.h ? "W" : ""}">${g.hs}</td><td><span class="ncn">${tn(g.h)}<span class="small muted">&nbsp;${g.gh}</span></span></td></tr>`).join("")}</tbody></table></div></section>`;
+  }).join("");
+  $("#main").innerHTML = `${zControls()}${zYears()}${bPills("zrd", s.rounds.map((_, i) => `Round ${i + 1}`), r)}
+    <p class="muted small">${fmtDate(games[0].date)}, ${s.year}: ${games.length} games, grouped by the records the teams brought in (visitors first). ${r === 0 ? "Round 1 pairs the top half by rating with the bottom half." : ""}</p>
+    <div class="ncs">${cards}</div>`;
+}
+function zPlayView() {
+  const c = zstate.cfg, s = zstate.run.seasons[zstate.yr], G = s.br.games, top = s.names.length - 1;
+  const node = (ri, pos) => { const g = G.find(x => x.ri === ri && x.pos === pos); if (!g) return null;
+    return { i: ri, rows: [g.a, g.b].map(t => ({ t, seed: s.sd[t], sc: t === g.a ? g.sa : g.sb, win: g.w === t })), note: `${g.round} · ${fmtDate(g.date)} · ${g.host ? "at " + zNm(g.host) : esc(g.site)}`,
+      kids: ri ? [node(ri - 1, 2 * pos), node(ri - 1, 2 * pos + 1)] : [] }; };
+  const F = G[G.length - 1];
+  $("#main").innerHTML = `${zControls()}${zYears()}<section class="card"><h2>${s.year} playoff</h2>
+    <p class="small"><span class="ncn">Champion: ${tn(s.champ)}</span> <span class="muted">· ${zRec(s.st[s.champ])} in the Swiss rounds, seed ${s.sd[s.champ]} · title game ${fmtDate(F.date)}, ${F.site}</span></p>
+    <div class="bk">${bTree(node(top, 0), 200)}</div>
+    <p class="small muted">The top ${c.playoff} of the table, seeded in order${zByes(c) ? `; seeds 1-${zByes(c)} start in the ${s.names[1].toLowerCase()}` : ""}. Higher seed hosts until the quarterfinals, then the bowls.</p></section>`;
+}
+function zHistView() {
+  const run = zstate.run, ids = nAll().filter(t => run.seasons.some(s => s.fin[t]));
+  const sc = t => run.seasons.reduce((a, s) => a + (s.fin[t] ? 2 ** s.fin[t] : 0), 0);
+  ids.sort((a, b) => sc(b) - sc(a) || TEAM[b].elo - TEAM[a].elo);
+  $("#main").innerHTML = `${zControls()}<p class="muted small">Every team that made a playoff, with its Swiss record and how far it went (R1 / R2 first and second round, QF, SF, RU runner-up, W champion). Tap a team for its schedule.</p>
+    <div class="tw"><table><thead><tr><th>Team</th>${run.seasons.map(s => `<th class="n">${s.year}</th>`).join("")}<th class="n">Titles</th></tr></thead><tbody>${ids.map(t => `<tr class="click" data-zteam="${t}"><td style="white-space:nowrap">${tn(t)}</td>${run.seasons.map(s => { const lv = s.fin[t], x = s.st[t];
+      return `<td class="n nw" style="background:${ZCOL[lv]};color:${lv >= 5 ? "#fff" : "var(--ink)"};font-size:12px">${x ? zRec(x) : "–"}${lv ? " " + ZLS[lv] : ""}</td>`; }).join("")}<td class="n">${run.seasons.filter(s => s.champ === t).length || ""}</td></tr>`).join("")}</tbody></table></div>`;
+}
+function zSchedView() {
+  const c = zstate.cfg, s = zstate.run.seasons[zstate.yr], id = zField(c).includes(zstate.team) ? zstate.team : s.table[0], rec = { w: 0, l: 0 };
+  const rows = [];
+  s.rounds.forEach((R2, r) => { const g = R2.find(x => x.h === id || x.v === id); if (!g) return; const me = g.h === id, o = me ? g.v : g.h, my = me ? g.hs : g.vs, th = me ? g.vs : g.hs;
+    rec[g.w === id ? "w" : "l"]++;
+    rows.push(schedRow(r + 1, fmtDate(g.date), me ? "vs" : "@", o, `${g.gh === g.gv ? "Both " + g.gh : `${me ? g.gh : g.gv} vs ${me ? g.gv : g.gh}`} · went ${zRec(s.st[o])}`, `Round ${r + 1}`, my, th, zRec(rec))); });
+  s.br.games.filter(g => g.a === id || g.b === id).forEach(g => { const me = g.a === id, o = me ? g.b : g.a;
+    rec[g.w === id ? "w" : "l"]++;
+    rows.push(schedRow("—", fmtDate(g.date), g.host ? (g.host === id ? "vs" : "@") : "vs", o, `${g.host ? "Campus" : g.site} · seed ${s.sd[o]}`, `Playoff · ${g.round}`, me ? g.sa : g.sb, me ? g.sb : g.sa, zRec(rec))); });
+  const x = s.st[id], rank = s.table.indexOf(id) + 1;
+  $("#main").innerHTML = `${zControls()}${zYears()}
+    <div class="actions"><select id="zTeamPick" aria-label="Team">${zField(c).slice().sort((a, b) => TEAM[a].name.localeCompare(TEAM[b].name)).map(t => `<option value="${t}" ${t === id ? "selected" : ""}>${esc(TEAM[t].name)}</option>`).join("")}</select></div>
+    <div class="grid2"><section class="card"><h2>${tn(id)}</h2>
+      <table><tbody><tr><td>Swiss rounds</td><td>${zRec(x)}, ${bOrd(rank)} of ${s.ids.length}</td></tr>
+        <tr><td>Opponents' wins</td><td>${x.buch} (${(x.buch / c.rounds).toFixed(1)} a game)</td></tr>
+        <tr><td>Home-away</td><td>${x.h}-${x.a}</td></tr>
+        <tr><td>Playoff</td><td>${s.sd[id] ? `Seed ${s.sd[id]}, ${ZLV[s.fin[id]].toLowerCase()}` : "Missed"}</td></tr>
+        <tr><td>Rating</td><td>${Math.round(s.start[id])} → ${Math.round(s.end[id])}</td></tr></tbody></table>
+      <h3>Every season</h3><p class="small">${zstate.run.seasons.map(s2 => `${s2.year}: ${zRec(s2.st[id])}${s2.fin[id] ? ", " + ZLV[s2.fin[id]].toLowerCase() : ""}`).join("<br>")}</p></section>
+      <section class="card"><h2>${s.year} schedule</h2><p class="small muted">Each game shows the records both teams brought in, and the opponent's final Swiss record.</p><div class="tw"><table><thead><tr><th class="n">Rd</th><th>Date</th><th>Opponent</th><th>Game</th><th>Result</th><th class="n">Record</th></tr></thead><tbody>${rows.join("")}</tbody></table></div></section></div>`;
+}
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-ztab],[data-zact],[data-zset],[data-zyr],[data-zrd],[data-zteam]"); if (!t || !zstate) return;
+  if (t.dataset.ztab) { location.hash = "#swiss/" + t.dataset.ztab; return; }
+  if (t.dataset.zyr != null) { zstate.yr = +t.dataset.zyr; if (zstate.tab === "overview") location.hash = "#swiss/standings"; else viewSwiss(); return; }
+  if (t.dataset.zrd != null) { zstate.rd = +t.dataset.zrd; viewSwiss(); return; }
+  if (t.dataset.zteam) { zstate.team = t.dataset.zteam; location.hash = "#swiss/schedule"; return; }
+  const c = zstate.cfg;
+  if (t.dataset.zset) { const k = t.dataset.zset, v = t.dataset.zval; c[k] = ["rounds", "playoff", "seasons"].includes(k) ? +v : v; zApply(); return; }
+  const act = t.dataset.zact;
+  if (act === "sim") { zstate.run = zRun(c, (Math.random() * 1e9) | 0); viewSwiss(); }
+  if (act === "seed") { const v = parseInt($("#zSeed").value, 10); if (Number.isFinite(v)) { zstate.run = zRun(c, v); viewSwiss(); } }
+  if (act === "reset") { zstate.cfg = zNorm({}); zApply(false); }
+});
+document.addEventListener("change", e => { if (e.target.id === "zTeamPick" && zstate) { zstate.team = e.target.value; zSchedView(); } });
 function route() {
   const [page, tab] = location.hash.replace(/^#/, "").split("/");
   if (page === "independent") viewIndependent(TABS.some(t => t[0] === tab) ? tab : "overview");
@@ -4195,6 +4417,7 @@ function route() {
   else if (LVS[page]) { lUse(page); viewLg(LTABS.some(t => t[0] === tab) ? tab : "overview"); }
   else if (page === "big5") viewBig5(BTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (page === "worldcup") viewWC(WTABS.some(t => t[0] === tab) ? tab : "overview");
+  else if (page === "swiss") viewSwiss(ZTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (MSCN[page]) { mScenario(page); viewMega(MTABS.some(t => t[0] === tab) ? tab : "overview"); }
   else viewHome();
   window.scrollTo(0, 0);
