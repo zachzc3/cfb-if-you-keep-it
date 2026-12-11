@@ -88,6 +88,10 @@ select, input[type=number] { border: 1px solid var(--line); background: var(--su
 .mconf .mx { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 18px; line-height: 1; padding: 0 4px; }
 .nboard { display: grid; grid-template-columns: 1fr; gap: 12px; }
 .ndvs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 8px; }
+.nst { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 18px; }
+@media (max-width: 1000px) { .nst { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .nst { grid-template-columns: 1fr; } }
+.nst td.n, .nst th.n { white-space: nowrap; }
 .ndv { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; }
 .ndv .mdvn { font-family: var(--data); font-weight: 600; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); border: 1px dashed transparent; background-color: transparent; padding: 1px 4px; border-radius: 6px; }
 .mdiv { border: 1px dashed transparent; border-radius: 8px; padding: 4px; transition: background .15s, border-color .15s; }
@@ -2620,7 +2624,7 @@ function nStandings() {
   const c = nstate.cfg, sim = nstate.sim;
   const row = t => `<tr class="click" data-nteam="${t}"><td>${tn(t)}</td><td class="n">${sim.rec[t].w}-${sim.rec[t].l}</td><td class="n">${sim.drec[t].w}-${sim.drec[t].l}</td><td class="n">${sim.crec[t].w}-${sim.crec[t].l}</td><td class="n">${sim.seeds.includes(t) ? sim.sd[t] : ""}</td></tr>`;
   $("#main").innerHTML = `${nControls()}<p class="muted small">Ties break like the NFL: head-to-head, then division record, conference record, then rating. Tap a team for its schedule.</p>` + c.confs.map((cf, ci) => `<section class="card" style="margin-bottom:14px;border-top:4px solid ${MCOL[ci]}"><h2>${esc(cf.n)}</h2>
-    <div class="ndvs">${cf.divs.map((d, di) => `<div><h3 style="margin:8px 0 4px">${esc(d.n)}</h3><div class="tw"><table><thead><tr><th>Team</th><th class="n">W-L</th><th class="n">Div</th><th class="n">Conf</th><th class="n">Seed</th></tr></thead><tbody>${sim.stand[ci][di].map(row).join("")}</tbody></table></div></div>`).join("")}</div></section>`).join("");
+    <div class="nst">${cf.divs.map((d, di) => `<div><h3 style="margin:8px 0 4px">${esc(d.n)}</h3><div class="tw"><table><thead><tr><th>Team</th><th class="n">W-L</th><th class="n">Div</th><th class="n">Conf</th><th class="n">Seed</th></tr></thead><tbody>${sim.stand[ci][di].map(row).join("")}</tbody></table></div></div>`).join("")}</div></section>`).join("");
 }
 function nBracket() {
   const c = nstate.cfg, sim = nstate.sim;
