@@ -112,6 +112,8 @@ select, input[type=number] { border: 1px solid var(--line); background: var(--su
 .mmap .land { fill: var(--turf-soft); stroke: var(--surface); stroke-width: 1; }
 .mmap .blobs > * { fill-opacity: .09; stroke-opacity: .35; stroke-width: 1.5; stroke-dasharray: 5 4; stroke-linejoin: round; }
 .mmap .mdot { cursor: pointer; }
+.mmapf { margin: 0 0 8px; flex-wrap: wrap; }
+.mmapf i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
 .mleg { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; margin-top: 6px; }
 .mleg i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
 .mleg small { color: var(--muted); }
@@ -1796,13 +1798,29 @@ function mHull(P) {   // convex hull (monotone chain)
 function mMap() {
   if (!window.USMAP) { mLoadMap(); return `<section class="card mmap"><h2>Map</h2><p class="muted small">Loading the map…</p></section>`; }
   const c = mstate.cfg, S = mstate.sch, M = USMAP, groups = [];
-  c.confs.forEach(cf => { const cs = mStr(cf.k); for (let i = 0; i < MDIV[cs].length; i++) { const ids = S.mem[cf.k].filter(t => cs === "none" || S.dvOf(t) === i); if (ids.length) groups.push({ k: cf.k, i, ids, col: mDivCol(cf.k, i), name: cf.n + (cs === "none" ? "" : " " + mDvName(cf.k, i)) }); } });
+  // conferences picked in the chips above the map; none picked = all of them
+  const on = mstate.mapOn = (mstate.mapOn || []).filter(k => c.confs.some(x => x.k === k)), shown = k => !on.length || on.includes(k);
+  c.confs.filter(cf => shown(cf.k)).forEach(cf => { const cs = mStr(cf.k); for (let i = 0; i < MDIV[cs].length; i++) { const ids = S.mem[cf.k].filter(t => cs === "none" || S.dvOf(t) === i); if (ids.length) groups.push({ k: cf.k, i, ids, col: mDivCol(cf.k, i), name: cf.n + (cs === "none" ? "" : " " + mDvName(cf.k, i)) }); } });
   const blobs = groups.map(g => { const h = mHull(g.ids.map(usXY)); return h.length >= 3 ? `<polygon points="${h.map(q => q.map(v => v.toFixed(1)).join(",")).join(" ")}" fill="${g.col}" stroke="${g.col}"/>` : h.map(q => `<circle cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="12" fill="${g.col}"/>`).join(""); }).join("");
   const dots = groups.flatMap(g => g.ids.map(t => ({ t, g, xy: usXY(t) }))).sort((x, y) => x.xy[1] - y.xy[1]).map(({ t, g, xy: [x, y] }) =>
     `<g class="mdot" data-mteam="${t}"><title>${esc(TEAM[t].name)} · ${esc(g.name)}</title><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="10.5" fill="#fff" stroke="${g.col}" stroke-width="4.5"/><image href="logos/${t}.png" x="${(x - 7).toFixed(1)}" y="${(y - 7).toFixed(1)}" width="14" height="14"/></g>`).join("");
-  return `<section class="card mmap"><h2>Map</h2><svg viewBox="0 0 ${M.w} ${M.h}" role="img" aria-label="Map of every team, colored by conference and ${S.unit}"><path class="land" d="${M.d}"/><g class="blobs">${blobs}</g>${dots}</svg>
+  // zoom to the conferences shown, keeping the map's shape
+  let vb = [0, 0, M.w, M.h];
+  if (on.length) {
+    const pts = groups.flatMap(g => g.ids.map(usXY)), pad = 45;
+    if (pts.length) {
+      let x0 = Math.min(...pts.map(q => q[0])) - pad, x1 = Math.max(...pts.map(q => q[0])) + pad, y0 = Math.min(...pts.map(q => q[1])) - pad, y1 = Math.max(...pts.map(q => q[1])) + pad;
+      let w = Math.max(x1 - x0, 240), h = Math.max(y1 - y0, 150);
+      if (w / h > M.w / M.h) h = w * M.h / M.w; else w = h * M.w / M.h;
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      w = Math.min(w, M.w); h = Math.min(h, M.h);
+      vb = [clamp(cx - w / 2, 0, M.w - w), clamp(cy - h / 2, 0, M.h - h), w, h].map(v => +v.toFixed(1));
+    }
+  }
+  const chips = `<div class="seg mmapf" role="group" aria-label="Conferences shown"><button data-mmapk="" aria-pressed="${!on.length}">All</button>${c.confs.filter(x => S.mem[x.k].length).map(x => `<button data-mmapk="${x.k}" aria-pressed="${on.includes(x.k)}"><i style="background:${mCol(x.k)}"></i>${esc(x.n)}</button>`).join("")}</div>`;
+  return `<section class="card mmap"><h2>Map</h2>${chips}<svg viewBox="${vb.join(" ")}" role="img" aria-label="Map of every team, colored by conference and ${S.unit}"><path class="land" d="${M.d}"/><g class="blobs">${blobs}</g>${dots}</svg>
     <div class="mleg">${groups.map(g => `<span><i style="background:${g.col}"></i>${esc(g.name)} <small>${g.ids.length}</small></span>`).join("")}</div>
-    <p class="muted small" style="margin:6px 0 0">Shaded areas outline each conference${c.confs.some(x => mStr(x.k) !== "none") ? ", division or pod" : ""}. Tap a team for its schedule.</p></section>`;
+    <p class="muted small" style="margin:6px 0 0">Shaded areas outline each conference${c.confs.some(x => mStr(x.k) !== "none") ? ", division or pod" : ""}. Pick conferences above to show only them (tap again to drop one, or All). Tap a team for its schedule.</p></section>`;
 }
 const mMarble = t => `<button class="mb${mSel === t ? " sel" : ""}" data-mid="${t}" title="${esc(TEAM[t].name)} · Elo ${Math.round(TEAM[t].elo)} · 2026: ${esc(TEAM[t].conf)}" aria-label="${esc(TEAM[t].name)}" style="border-color:#${TEAM[t].c1 || "888"};background-image:url(logos/${t}.png)"></button>`;
 function mSide() {
@@ -1990,10 +2008,16 @@ function mDelConf(k) {
   c.confs = others; mApply();
 }
 document.addEventListener("click", e => {
-  const t = e.target.closest("[data-mtab],[data-mact],[data-mwk],[data-mteam],[data-mset][data-mval],[data-mmove],[data-mdelag],[data-mbview]");
+  const t = e.target.closest("[data-mtab],[data-mact],[data-mwk],[data-mteam],[data-mset][data-mval],[data-mmove],[data-mdelag],[data-mbview],[data-mmapk]");
   if (!t || !mstate) return;
   const c = mstate.cfg;
   if (t.dataset.mbview) { mstate.bview = t.dataset.mbview; mBracket(); return; }
+  if (t.dataset.mmapk !== undefined) {
+    const k = t.dataset.mmapk, on = mstate.mapOn || [];
+    mstate.mapOn = !k ? [] : on.includes(k) ? on.filter(x => x !== k) : on.concat(k);
+    if (mstate.mapOn.length >= mstate.cfg.confs.filter(x => mstate.sch.mem[x.k].length).length) mstate.mapOn = [];
+    const el = document.querySelector(".mmap"); if (el) el.outerHTML = mMap(); return;
+  }
   if (t.dataset.mtab) { location.hash = `#${MSC.id}/` + t.dataset.mtab; return; }
   if (t.dataset.mwk !== undefined) { mstate.week = t.dataset.mwk === "ccg" ? "ccg" : +t.dataset.mwk; mSeason(); return; }
   if (t.dataset.mteam) { mstate.team = t.dataset.mteam; location.hash = `#${MSC.id}/schedule`; return; }
