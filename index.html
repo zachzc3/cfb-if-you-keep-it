@@ -827,7 +827,8 @@ const SCENARIOS = [
   { id: "nfl32", live: true, title: "32 Teams, NFL-Style", tag: "Two conferences", d: "The 32 programs with the biggest fan bases and the most history, in two conferences of four four-team divisions, drawn by geography, rivalries and balance. Grow the divisions to 5 or 6 teams (40 or 48 programs) like a league expanding. NFL scheduling by last season's place, and a 14-team playoff where the conference champions meet for the title." },
   { id: "g6", live: true, title: "Group of Six Playoff", tag: "Their own title", d: "All 70 Group of Six programs play their own season and their own 8-, 12- or 16-team playoff: every conference champion gets in, the best-ranked teams left fill the field, and the higher seed hosts until the final in Frisco. Send the champion on to the CFP or a Champions Bowl, and see each team's odds over 500 seasons." },
   { id: "prorel", live: true, title: "Promotion & Relegation", tag: "Two tiers, 10 seasons", d: "The top 128 programs in two tiers of 64, placed purely by rating. Each tier plays in regional conferences of eight that are redrawn every year; the worst records go down, the best of the second tier come up. Ten seasons in a row, with ratings pulled toward the money of the level and the brand of the program." },
-  { id: "pyramid", live: true, title: "Six-Level Pyramid", tag: "Premier League style", d: "Forty-eight programs in six levels of eight. Everyone plays everyone in their level home and away, 14 games, no conferences and no playoff: the table is the season. One or two up and down between every level, every year, for 10 seasons." },
+  { id: "pyramid", live: true, title: "The Pyramid", tag: "Premier League style", d: "Programs in levels of eight (or six), six levels deep by default and up to sixteen. Everyone plays everyone in their level home and away, 14 games, no conferences and no playoff: the table is the season. One or two up and down between every level, every year, for 10 seasons." },
+  { id: "big5", live: true, title: "Big Five", tag: "European style", d: "Five regional leagues, like five countries, each with a Premier and a Division One of eight (add a Division Two for 120 programs) and promotion and relegation inside the league. Every league has its own open-draw cup, and the best clubs meet in three continental knockouts: the National League, the American League and the Washington League. Ten seasons in a row." },
   { id: "pcsa2032", title: "2032 Under the PCSA", tag: "Projection", d: "If the Protect College Sports Act becomes law: 19-team caps, the $700 million rule and what the map looks like in 2032." },
 ];
 function viewHome() {
@@ -3186,11 +3187,13 @@ document.addEventListener("change", e => { if (e.target.id === "gTeamPick" && gs
 const LVS = {
   prorel: { id: "prorel", key: "cfbiyki.prorel.v1", title: "Promotion & Relegation", levels: 2, size: 64, games: 12, rr: false, moves: { 2: "2", 4: "4", 8: "8" },
     def: { move: 4, seasons: 10, pull: "mix", field: "rating", po: "8" }, pos: { table: "Best record", 4: "4 teams", 8: "8 teams" }, names: ["Top flight", "Second tier"] },
-  pyramid: { id: "pyramid", key: "cfbiyki.pyramid.v1", title: "Six-Level Pyramid", levels: 6, size: 8, games: 14, rr: true, moves: { 1: "1", 2: "2" },
-    def: { move: 2, seasons: 10, pull: "mix", field: "rating" }, names: ["Premier", "Championship", "League One", "League Two", "National", "Regional"] }
+  pyramid: { id: "pyramid", key: "cfbiyki.pyramid.v1", title: "Six-Level Pyramid", levels: 6, size: 8, games: 14, rr: true, adj: true, moves: { 1: "1", 2: "2" },
+    def: { move: 2, seasons: 10, pull: "mix", field: "rating", levels: 6, size: 8 }, names: ["Premier", "Championship", "League One", "League Two", "National", "Regional"] }
 };
 let LV = LVS.prorel, lstate = null; const LST = {};
 function lUse(id) { if (LV.id === id) return; LST[LV.id] = lstate; LV = LVS[id]; lstate = LST[id] || null; }
+const LPLEV = [4, 6, 8, 10, 12, 16], LPWORD = { 4: "Four", 6: "Six", 8: "Eight", 10: "Ten", 12: "Twelve", 16: "Sixteen" };
+const LPNAMES = ["Premier", "Championship", "League One", "League Two", "National", "Regional", "County", "District"].concat(Array.from({ length: 8 }, (_, i) => `Level ${i + 9}`));
 const LPULL = { mix: "Half and half", level: "Money (the level)", program: "Brand (the program)" };
 function lNorm(c) {
   c = c && typeof c === "object" ? c : {};
@@ -3200,6 +3203,12 @@ function lNorm(c) {
   if (!LPULL[c.pull]) c.pull = "mix";
   if (c.field !== "fans") c.field = "rating";
   if (!LV.pos || !LV.pos[c.po]) c.po = LV.pos ? LV.def.po : "table";
+  if (LV.adj) {   // the pyramid: 4 to 16 levels of 6 or 8
+    if (!LPLEV.includes(c.levels)) c.levels = 6;
+    if (![6, 8].includes(c.size)) c.size = 8;
+    LV.levels = c.levels; LV.size = c.size; LV.games = 2 * (c.size - 1); LV.names = LPNAMES.slice(0, c.levels);
+    LV.title = `${LPWORD[c.levels] || c.levels}-Level Pyramid`;
+  }
   return c;
 }
 const lPool = c => [...nAll()].sort((a, b) => c.field === "fans" ? nFanV(b) - nFanV(a) : TEAM[b].elo - TEAM[a].elo).slice(0, LV.levels * LV.size);
@@ -3304,6 +3313,8 @@ function lApply(keepSeed = true) {
 const LTABS = [["overview", "Overview"], ["tables", "Tables"], ["history", "History"], ["schedule", "Schedules"]];
 const lLevelName = i => LV.names[i];
 const LCOL = ["#1d5e3a", "#3f7f52", "#79a35c", "#c2b04a", "#d0803c", "#b5523a"];
+const lCol = i => { const L = LV.levels; if (L <= 6) return LCOL[i]; const x = i / (L - 1) * 5, j = Math.min(4, Math.floor(x)), f = x - j, h = k => [1, 3, 5].map(o => parseInt(LCOL[k].slice(o, o + 2), 16));
+  const a = h(j), b = h(j + 1); return "#" + a.map((v, n) => Math.round(v + (b[n] - v) * f).toString(16).padStart(2, "0")).join(""); };
 function viewLg(tab) {
   lInit(); lstate.tab = tab || lstate.tab;
   const c = lstate.cfg;
@@ -3317,7 +3328,7 @@ const lSeg = (name, opts, cur) => `<div class="seg" role="group">${Object.entrie
 const lControls = () => `<div class="actions"><button class="btn" data-lact="sim">Simulate a new history</button>
   <label class="small muted">Seed <input id="lSeed" type="number" value="${lstate.run.seed}" style="width:110px"></label><button class="btn ghost" data-lact="seed">Replay seed</button></div>`;
 const lYears = () => `<div class="actions">${lstate.run.seasons.map((s, i) => `<button class="btn ${i === lstate.year ? "" : "ghost"}" data-lyear="${i}" style="padding:5px 9px">${s.year}</button>`).join("")}</div>`;
-const lChip = (i, txt) => `<span class="chip" style="background:${LCOL[i]};color:#fff">${esc(txt)}</span>`;
+const lChip = (i, txt) => `<span class="chip" style="background:${lCol(i)};color:#fff">${esc(txt)}</span>`;
 function lOverview() {
   const c = lstate.cfg, run = lstate.run, L = LV.levels, last = run.seasons.length - 1;
   const lv0 = run.lvOf[0], finalLv = run.final;
@@ -3336,6 +3347,9 @@ function lOverview() {
         <div class="hint">The bottom ${c.move} of each level swap with the top ${c.move} of the level below, purely on the table: wins, then head-to-head, then point margin.</div></div>
       <div class="opt"><span class="lab">Seasons</span>${lSeg("seasons", { 5: "5", 10: "10", 20: "20" }, c.seasons)}
         <div class="hint">${run.seasons[0].year} to ${run.seasons[last].year}.</div>
+        ${LV.adj ? `<span class="lab" style="margin-top:10px">Levels</span>${lSeg("levels", Object.fromEntries(LPLEV.map(n => [n, String(n)])), c.levels)}
+        <span class="lab" style="margin-top:10px">Teams per level</span>${lSeg("size", { 6: "6 (10 games)", 8: "8 (14 games)" }, c.size)}
+        <div class="hint">${LV.levels * LV.size} programs. Everyone plays everyone in their level twice.</div>` : ""}
         ${LV.pos ? `<span class="lab" style="margin-top:10px">${esc(LV.names[0])} title</span>${lSeg("po", LV.pos, c.po)}
         <div class="hint">${c.po === "table" ? "The best record is the champion." : `The top ${c.po} in the table play off in December: the higher seed hosts, the final is at a neutral site. The table alone still decides who goes up and down.`}</div>` : ""}</div>
       <div class="opt"><span class="lab">Offseason pull</span>${lSeg("pull", LPULL, c.pull)}
@@ -3362,13 +3376,13 @@ function lTables() {
       const cut = (x.li > 0 && k === mv) || (x.li < L - 1 && k === LV.size - mv);
       return `<tr class="click" data-lteam="${t}"${cut ? ' style="border-top:2px solid #333"' : ""}><td class="n">${k + 1}</td><td><span class="ncn">${tn(t)}${zone}</span></td><td class="n">${r.w}-${r.l}</td><td class="n">${r.pf - r.pa > 0 ? "+" : ""}${r.pf - r.pa}</td><td class="n">${Math.round(s.end[t])}</td></tr>`;
     }).join("");
-    return `<section class="card" style="border-top:4px solid ${LCOL[x.li]}"><h2>${esc(LV.names[x.li])}</h2><div class="tw"><table><thead><tr><th class="n">#</th><th>Team</th><th class="n">W-L</th><th class="n">Margin</th><th class="n">Rating</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+    return `<section class="card" style="border-top:4px solid ${lCol(x.li)}"><h2>${esc(LV.names[x.li])}</h2><div class="tw"><table><thead><tr><th class="n">#</th><th>Team</th><th class="n">W-L</th><th class="n">Margin</th><th class="n">Rating</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
   };
   $("#main").innerHTML = `${lControls()}${lYears()}${s.po ? `<h2>${s.year} ${esc(LV.names[0])} playoff</h2>${classicBracket(s.po, s.po.rounds)}` : ""}<p class="muted small">${s.year}: lines mark the promotion and relegation places (${mv} each way). Ties break on head-to-head, then point margin. Rating is after the season. Tap a team for its schedule.</p><div class="ncs">${s.lv.map(table).join("")}</div>`;
 }
 function lHistory() {
   const run = lstate.run, ids = [...run.pool].sort((a, b) => run.lvOf.reduce((s, m) => s + m[a], 0) - run.lvOf.reduce((s, m) => s + m[b], 0) || TEAM[b].elo - TEAM[a].elo);
-  const cell = (si, t) => { const i = run.lvOf[si][t], s = run.seasons[si], mark = s.champ === t ? "★" : s.up[t] ? "▲" : s.down[t] ? "▼" : ""; return `<td class="n" style="background:${LCOL[i]};color:#fff;font-size:12px;padding:3px 4px" title="${esc(LV.names[i])}, ${s.lv[i].rec[t].w}-${s.lv[i].rec[t].l}">${i + 1}${mark}</td>`; };
+  const cell = (si, t) => { const i = run.lvOf[si][t], s = run.seasons[si], mark = s.champ === t ? "★" : s.up[t] ? "▲" : s.down[t] ? "▼" : ""; return `<td class="n" style="background:${lCol(i)};color:#fff;font-size:12px;padding:3px 4px" title="${esc(LV.names[i])}, ${s.lv[i].rec[t].w}-${s.lv[i].rec[t].l}">${i + 1}${mark}</td>`; };
   $("#main").innerHTML = `${lControls()}<p class="muted small">Each team's level every season (1 = ${esc(LV.names[0])}). ▲ promoted that year, ▼ relegated, ★ champion. Sorted by average level. Hover a cell for the record; tap a team for its schedule.</p>
     <div class="actions">${LV.names.map((n, i) => lChip(i, `${i + 1} ${n}`)).join(" ")}</div>
     <div class="tw"><table><thead><tr><th>Team</th>${run.seasons.map(s => `<th class="n">${String(s.year).slice(2)}</th>`).join("")}</tr></thead><tbody>${ids.map(t => `<tr class="click" data-lteam="${t}"><td style="white-space:nowrap">${tn(t)}</td>${run.seasons.map((s, si) => cell(si, t)).join("")}</tr>`).join("")}</tbody></table></div>`;
@@ -3396,7 +3410,7 @@ document.addEventListener("click", e => {
   if (t.dataset.lyear != null) { lstate.year = +t.dataset.lyear; viewLg(); return; }
   if (t.dataset.lteam) { lstate.team = t.dataset.lteam; location.hash = `#${LV.id}/schedule`; return; }
   const c = lstate.cfg;
-  if (t.dataset.lset) { const k = t.dataset.lset, v = t.dataset.lval; c[k] = ["move", "seasons"].includes(k) ? +v : v; lApply(); return; }
+  if (t.dataset.lset) { const k = t.dataset.lset, v = t.dataset.lval; c[k] = ["move", "seasons", "levels", "size"].includes(k) ? +v : v; lApply(); return; }
   const act = t.dataset.lact;
   if (act === "sim") { lstate.run = lRun(c, (Math.random() * 1e9) | 0); viewLg(); }
   if (act === "seed") { const v = parseInt($("#lSeed").value, 10); if (Number.isFinite(v)) { lstate.run = lRun(c, v); viewLg(); } }
@@ -3404,12 +3418,331 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("change", e => { if (e.target.id === "lTeamPick" && lstate) { lstate.team = e.target.value; lSchedView(); } });
 
+// ====================== Big Five: five regional leagues, their cups, and three continental competitions ======================
+// Like Europe's big five: each region is its own country with a Premier division and one or two below it (promotion and relegation
+// stay inside the region), its own knockout cup for every club in it, and the best clubs meet the other regions' best in three
+// continental competitions the next season (no groups: two-legged quarterfinals and semifinals on aggregate, a one-game final).
+const BKEY = "cfbiyki.big5.v1";
+const BDEF = { divs: 2, games: 14, move: 2, legs: 2, seasons: 10, pull: "mix", field: "rating" };
+const BREGS = [["Northeast", 41, -75, "MetLife Stadium, East Rutherford, NJ"], ["Southeast", 32, -84, "Mercedes-Benz Stadium, Atlanta, GA"], ["Midwest", 41.5, -87.5, "Lucas Oil Stadium, Indianapolis, IN"], ["Southwest", 32.5, -97, "AT&T Stadium, Arlington, TX"], ["West", 39, -116, "Allegiant Stadium, Las Vegas, NV"]];
+const BDIV = ["Premier", "Division One", "Division Two"], BCOL = ["#1d5e3a", "#79a35c", "#c2b04a"];
+const BCOMP = [["nl", "National League", "Rose Bowl, Pasadena, CA", "#1d5e3a"], ["al", "American League", "Caesars Superdome, New Orleans, LA", "#d0803c"], ["wl", "Washington League", "Northwest Stadium, Landover, MD", "#3f6f9f"]];
+let bstate = null; const BRCACHE = {};
+function bNorm(c) {
+  c = c && typeof c === "object" ? c : {};
+  for (const [k, v] of Object.entries(BDEF)) if (c[k] == null) c[k] = v;
+  if (![2, 3].includes(c.divs)) c.divs = 2;
+  if (![7, 14].includes(c.games)) c.games = 14;
+  if (![1, 2].includes(c.move)) c.move = 2;
+  if (![1, 2].includes(c.legs)) c.legs = 2;
+  if (![5, 10, 20].includes(c.seasons)) c.seasons = 10;
+  if (!LPULL[c.pull]) c.pull = "mix";
+  if (c.field !== "fans") c.field = "rating";
+  return c;
+}
+const bVal = (c, t) => c.field === "fans" ? nFanV(t) : TEAM[t].elo;
+const bOrd = n => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
+// the five regions: the field split by geography into five equal groups, each named for the nearest anchor; inside a region the best start on top
+function bRegions(c) {
+  const key = c.field + c.divs; if (BRCACHE[key]) return BRCACHE[key];
+  const pool = [...nAll()].sort((a, b) => bVal(c, b) - bVal(c, a)).slice(0, 40 * c.divs);
+  const groups = nGroup(pool, nSizes(pool.length, 5), (i, j) => { const m = tmiles(pool[i], pool[j]); return -m * (1 + m / 500); }, i => [TEAM[pool[i]].lat, TEAM[pool[i]].lon], 5, 0);
+  const cen = groups.map(g => [g.reduce((s, t) => s + TEAM[t].lat, 0) / g.length, g.reduce((s, t) => s + TEAM[t].lon, 0) / g.length]);
+  let best = null;
+  const perm = (a, k = 0) => {
+    if (k === a.length) { const cst = a.reduce((s, gi, ri) => s + miles(cen[gi][0], cen[gi][1], BREGS[ri][1], BREGS[ri][2]), 0); if (!best || cst < best.c) best = { c: cst, p: a.slice() }; return; }
+    for (let i = k; i < a.length; i++) { [a[k], a[i]] = [a[i], a[k]]; perm(a, k + 1); [a[k], a[i]] = [a[i], a[k]]; }
+  };
+  perm([0, 1, 2, 3, 4]);
+  return (BRCACHE[key] = { pool, regions: best.p.map(gi => groups[gi].slice().sort((a, b) => bVal(c, b) - bVal(c, a))) });
+}
+const bSat0 = y => { const d = Date.UTC(y, 7, 31); return d - ((new Date(d).getUTCDay() + 1) % 7) * DAY; };   // the last Saturday in August
+// ranking teams from different regions: win share, then margin per game, then rating
+const bCmp = (rec, elo) => (x, y) => { const a = rec[x], b = rec[y]; if (a && b) { const pa = a.w / (a.w + a.l), pb = b.w / (b.w + b.l); if (pa !== pb) return pb - pa; const ma = (a.pf - a.pa) / (a.w + a.l), mb = (b.pf - b.pa) / (b.w + b.l); if (ma !== mb) return mb - ma; } return elo[y] - elo[x]; };
+// who goes where, from last season's Premier tables and cups (the first season: the preseason order)
+function bQualify(prev, elo) {
+  const cmp = bCmp(prev.rec, elo), taken = new Set();
+  const pos = (p, r) => prev.pre ? `Preseason No. ${p + 1}, ${BREGS[r][0]}` : p === 0 ? `${BREGS[r][0]} champion` : `${bOrd(p + 1)} in the ${BREGS[r][0]}`;
+  const fill = (list, k) => {
+    for (let p = 0; list.length < k && p < 8; p++) prev.order.map((o, r) => [o[p], r]).filter(([t]) => t && !taken.has(t)).sort((x, y) => cmp(x[0], y[0]))
+      .forEach(([t, r]) => { if (list.length < k) { list.push({ t, r, why: pos(p, r) }); taken.add(t); } });
+    return list;
+  };
+  const nl = prev.order.map((o, r) => ({ t: o[0], r, why: pos(0, r) })).sort((x, y) => cmp(x.t, y.t)); nl.forEach(x => taken.add(x.t)); fill(nl, 8);
+  const al = []; prev.cup.forEach((t, r) => { if (t && !taken.has(t)) { al.push({ t, r, why: `${BREGS[r][0]} Cup winner` }); taken.add(t); } });
+  al.sort((x, y) => cmp(x.t, y.t)); fill(al, 8);
+  return { nl, al, wl: fill([], 8) };
+}
+// the quarterfinal draw: 1-8, 2-7, 3-6, 4-5, swapping the unseeded side to keep teams from the same region apart where it can
+function bDraw(q) {
+  const top = q.slice(0, 4), bot = q.slice(4), base = [3, 2, 1, 0];
+  const perms = p => p.length <= 1 ? [p] : p.flatMap((x, i) => perms(p.slice(0, i).concat(p.slice(i + 1))).map(r => [x, ...r]));
+  let best = null;
+  perms([0, 1, 2, 3]).forEach(p => { const cst = p.reduce((s, b, i) => s + (top[i].r === bot[b].r ? 100 : 0) + Math.abs(b - base[i]), 0); if (!best || cst < best.c) best = { c: cst, p }; });
+  const pr = top.map((x, i) => [x, bot[best.p[i]]]);
+  return [pr[0], pr[3], pr[1], pr[2]];   // 1-8 and 4-5 meet in one semifinal, 2-7 and 3-6 in the other
+}
+function bSeason(R, c, s, div, elo, prev) {
+  const y = 2027 + s, n = c.games, nc = c.divs === 3 ? 5 : 4, sat0 = bSat0(y), start = { ...elo }, games = [], ev = [];
+  // Saturdays: the league weeks with the cup rounds slotted in, the cup finals after the last league week, then finals day.
+  // Continental legs are midweek, the Wednesday after a league Saturday.
+  const cupAfter = Array.from({ length: nc - 1 }, (_, i) => Math.max(1, Math.round((i + 1) * n / nc)));
+  let k = 0; const lgDate = [], cupDate = [];
+  const sat = () => { let d; do d = sat0 + 7 * DAY * k++; while (new Date(d).getUTCMonth() === 11 && new Date(d).getUTCDate() >= 22 && new Date(d).getUTCDate() <= 28); return d; };   // nobody plays Christmas week
+  for (let w = 0; w < n; w++) { lgDate.push(sat()); cupAfter.forEach((a, i) => { if (a === w + 1) cupDate[i] = sat(); }); }
+  cupDate[nc - 1] = sat(); const finDate = sat();
+  const wed = w => lgDate[w] + 4 * DAY, qw = n === 7 ? 1 : 2, sw = n === 7 ? 4 : 8;
+  // leagues
+  const tab = div.map((ds, r) => ds.map((ids, d) => {
+    let G = lRR(R.shuffle(ids.slice())); if (n === 7) G = G.filter(g => g.wk < 7);
+    const rec = {}; ids.forEach(t => rec[t] = { w: 0, l: 0, pf: 0, pa: 0 });
+    const x = { r, d, ids, rec, h2h: {}, table: null };
+    G.forEach(g => ev.push({ date: lgDate[g.wk], f: () => {
+      const q = gGame(R, elo, g.h, g.v, 1), hs = q.sa, vs = q.sb;
+      rec[q.w].w++; rec[q.l].l++; rec[g.h].pf += hs; rec[g.h].pa += vs; rec[g.v].pf += vs; rec[g.v].pa += hs;
+      x.h2h[q.w + ">" + q.l] = (x.h2h[q.w + ">" + q.l] || 0) + 1;
+      games.push({ date: lgDate[g.wk], wk: g.wk + 1, comp: "lg", r, d, h: g.h, v: g.v, hs, vs, w: q.w });
+    } }));
+    return x;
+  }));
+  // cups: an open draw every round, the first team drawn at home; the final at the region's big stadium.
+  // With three divisions the Premier clubs come in at the round of 16.
+  const RN = nc === 5 ? ["First round", "Round of 16", "Quarterfinals", "Semifinals", "Final"] : ["Round of 16", "Quarterfinals", "Semifinals", "Final"];
+  const cups = div.map((ds, r) => {
+    const cup = { r, names: RN, rounds: RN.map(() => []), champ: null }; let alive = nc === 5 ? ds[1].concat(ds[2]) : ds.flat();
+    RN.forEach((nm, i) => ev.push({ date: cupDate[i], f: () => {
+      if (nc === 5 && i === 1) alive = alive.concat(ds[0]);
+      const dr = R.shuffle(alive.slice()), win = [], neu = i === nc - 1;
+      for (let j = 0; j < dr.length; j += 2) {
+        const h = dr[j], v = dr[j + 1], q = gGame(R, elo, h, v, neu ? 0 : 1);
+        const gm = { date: cupDate[i], comp: "cup", r, round: nm, h, v, hs: q.sa, vs: q.sb, w: q.w, site: neu ? BREGS[r][3] : "" };
+        win.push(q.w); cup.rounds[i].push(gm); games.push(gm);
+      }
+      alive = win; if (neu) cup.champ = win[0];
+    } }));
+    return cup;
+  });
+  // continental competitions
+  const Q = bQualify(prev, start);
+  const cont = BCOMP.map(([id, name, venue]) => {
+    const seeds = Q[id].map((x, i) => ({ ...x, seed: i + 1 })), sd = {}; seeds.forEach(x => sd[x.t] = x.seed);
+    const qf = bDraw(seeds).map(([a, b]) => ({ a: a.t, b: b.t, legs: [] }));
+    const sf = [{ src: [qf[0], qf[1]], legs: [] }, { src: [qf[2], qf[3]], legs: [] }], fin = { src: sf, legs: [] };
+    const leg = (T, li, nl, dt, round, neutral) => ev.push({ date: dt, f: () => {
+      if (T.src && !T.a) { const [a, b] = T.src.map(u => u.w).sort((p, q) => sd[p] - sd[q]); T.a = a; T.b = b; }
+      const h = neutral || nl === 1 ? T.a : li === 0 ? T.b : T.a, v = h === T.a ? T.b : T.a;   // two legs: the lower seed hosts the first
+      const q = gGame(R, elo, h, v, neutral ? 0 : 1);
+      const gm = { date: dt, comp: id, round: nl === 2 ? `${round}, leg ${li + 1}` : round, h, v, hs: q.sa, vs: q.sb, w: q.w, site: neutral ? venue : "" };
+      T.legs.push(gm); games.push(gm);
+      if (li === nl - 1) {
+        const ag = t => T.legs.reduce((s2, g) => s2 + (g.h === t ? g.hs : g.vs), 0); T.aggA = ag(T.a); T.aggB = ag(T.b);
+        T.w = nl === 1 || T.aggA === T.aggB ? q.w : T.aggA > T.aggB ? T.a : T.b;
+        T.tied = nl === 2 && T.aggA === T.aggB;   // level on aggregate: the second leg went to overtime
+      }
+    } });
+    const L = c.legs === 2 ? [0, 1] : [0];
+    qf.forEach(T => L.forEach(li => leg(T, li, c.legs, wed(qw + li), "Quarterfinal")));
+    sf.forEach(T => L.forEach(li => leg(T, li, c.legs, wed(sw + li), "Semifinal")));
+    leg(fin, 0, 1, finDate, "Final", true);
+    return { id, name, venue, seeds, sd, qf, sf, fin, champ: null };
+  });
+  ev.sort((a, b) => a.date - b.date).forEach(e => e.f());
+  tab.forEach(ds => ds.forEach(x => {
+    const hh = (p, q) => (x.h2h[p + ">" + q] || 0) - (x.h2h[q + ">" + p] || 0);
+    x.table = [...x.ids].sort((p, q) => x.rec[q].w - x.rec[p].w || hh(q, p) || (x.rec[q].pf - x.rec[q].pa) - (x.rec[p].pf - x.rec[p].pa) || elo[q] - elo[p]);
+  }));
+  cont.forEach(C => C.champ = C.fin.w);
+  return { year: y, div: div.map(ds => ds.map(ids => ids.slice())), tab, cups, cont, games, start, end: { ...elo }, up: {}, down: {}, champs: tab.map(ds => ds[0].table[0]), pre: prev.pre, finDate };
+}
+function bRun(c, seed) {
+  const R = rng(seed), { pool, regions } = bRegions(c), ND = c.divs, mv = c.move;
+  let div = regions.map(ids => Array.from({ length: ND }, (_, d) => ids.slice(d * 8, d * 8 + 8)));
+  const base = div.map(ds => ds.map(ids => ids.reduce((s, t) => s + TEAM[t].elo, 0) / ids.length));   // each division's money
+  const elo = {}; pool.forEach(t => elo[t] = TEAM[t].elo);
+  let prev = { order: div.map(ds => ds[0].slice()), cup: div.map(() => null), rec: {}, pre: true };
+  const seasons = [];
+  for (let s = 0; s < c.seasons; s++) {
+    const ss = bSeason(R, c, s, div, elo, prev); seasons.push(ss);
+    const next = div.map((ds, r) => ds.map((ids, d) => ss.tab[r][d].table.filter((t, k) => !(d > 0 && k < mv) && !(d < ND - 1 && k >= 8 - mv))));
+    div.forEach((ds, r) => ds.forEach((ids, d) => {
+      const tb = ss.tab[r][d].table;
+      if (d > 0) tb.slice(0, mv).forEach(t => { ss.up[t] = 1; next[r][d - 1].push(t); });
+      if (d < ND - 1) tb.slice(8 - mv).forEach(t => { ss.down[t] = 1; next[r][d + 1].push(t); });
+    }));
+    prev = { order: ss.tab.map(ds => ds[0].table), cup: ss.cups.map(x => x.champ), rec: Object.assign({}, ...ss.tab.map(ds => ds[0].rec)), pre: false };
+    div = next;
+    div.forEach((ds, r) => ds.forEach((ids, d) => ids.forEach(t => { const tg = c.pull === "level" ? base[r][d] : c.pull === "program" ? TEAM[t].elo : (base[r][d] + TEAM[t].elo) / 2; elo[t] += (tg - elo[t]) * D.regress; })));
+  }
+  const where = dv => { const m = {}; dv.forEach((ds, r) => ds.forEach((ids, d) => ids.forEach(t => m[t] = { r, d }))); return m; };
+  return { seed, pool, regions, base, seasons, at: seasons.map(ss => where(ss.div)), final: where(div) };
+}
+// ---------- Big Five: state and views ----------
+function bInit() {
+  if (bstate) return;
+  let cfg; try { cfg = JSON.parse(localStorage.getItem(BKEY)); } catch (e) { cfg = null; }
+  cfg = bNorm(cfg); bstate = { cfg, tab: "overview", year: 0, reg: 0, team: idOf("Michigan"), run: bRun(cfg, 2027) };
+}
+function bApply(keepSeed = true) {
+  bstate.cfg = bNorm(bstate.cfg);
+  try { localStorage.setItem(BKEY, JSON.stringify(bstate.cfg)); } catch (e) { /* private window */ }
+  bstate.run = bRun(bstate.cfg, keepSeed ? bstate.run.seed : 2027); bstate.year = Math.min(bstate.year, bstate.cfg.seasons - 1);
+  viewBig5();
+}
+const BTABS = [["overview", "Overview"], ["leagues", "Leagues"], ["cups", "Cups"], ["continental", "Continental"], ["history", "History"], ["schedule", "Schedules"]];
+function viewBig5(tab) {
+  bInit(); bstate.tab = tab || bstate.tab;
+  const c = bstate.cfg;
+  $("#rail").hidden = false;
+  $("#tabs").innerHTML = BTABS.map(([k, l]) => `<button role="tab" aria-selected="${k === bstate.tab}" data-btab="${k}">${l}</button>`).join("");
+  $("#sub").textContent = `Big Five: ${40 * c.divs} programs, five regional leagues, cups and continental knockouts, ${c.seasons} seasons from 2027.`;
+  $("#tally").innerHTML = `<div><b>${40 * c.divs}</b><span>Teams</span></div><div><b>5</b><span>Leagues</span></div><div><b>${5 * c.divs}</b><span>Divisions</span></div><div><b>${c.seasons}</b><span>Seasons</span></div>`;
+  ({ overview: bOverview, leagues: bLeagues, cups: bCups, continental: bCont, history: bHistory, schedule: bSchedView })[bstate.tab]();
+}
+const bSeg = (name, opts, cur) => `<div class="seg" role="group">${Object.entries(opts).map(([k, l]) => `<button data-bset="${name}" data-bval="${k}" aria-pressed="${k === String(cur)}">${esc(l)}</button>`).join("")}</div>`;
+const bControls = () => `<div class="actions"><button class="btn" data-bact="sim">Simulate a new history</button>
+  <label class="small muted">Seed <input id="bSeed" type="number" value="${bstate.run.seed}" style="width:110px"></label><button class="btn ghost" data-bact="seed">Replay seed</button></div>`;
+const bYears = () => `<div class="actions">${bstate.run.seasons.map((s, i) => `<button class="btn ${i === bstate.year ? "" : "ghost"}" data-byear="${i}" style="padding:5px 9px">${s.year}</button>`).join("")}</div>`;
+const bRegPills = () => `<div class="actions">${BREGS.map((x, r) => `<button class="btn ${r === bstate.reg ? "" : "ghost"}" data-breg="${r}" style="padding:5px 9px">${x[0]}</button>`).join("")}</div>`;
+const bChip = (col, txt) => `<span class="chip" style="background:${col};color:#fff">${esc(txt)}</span>`;
+const bNm = t => esc(TEAM[t].name);
+const bScore = g => `${Math.max(g.hs, g.vs)}-${Math.min(g.hs, g.vs)}`;
+function bTrophies(run) {
+  const T = {}, add = (t, k) => { T[t] = T[t] || { lg: 0, cup: 0, nl: 0, al: 0, wl: 0 }; T[t][k]++; };
+  run.seasons.forEach(s => { s.champs.forEach(t => add(t, "lg")); s.cups.forEach(x => add(x.champ, "cup")); s.cont.forEach(C => add(C.champ, C.id)); });
+  return T;
+}
+function bOverview() {
+  const c = bstate.cfg, run = bstate.run, last = run.seasons.length - 1;
+  const T = bTrophies(run), tot = t => T[t].lg * 3 + T[t].nl * 3 + T[t].al * 2 + T[t].wl + T[t].cup * 1.5;
+  const most = Object.keys(T).sort((a, b) => tot(b) - tot(a)).slice(0, 10).map(t => { const x = T[t], parts = [[x.lg, "league title"], [x.cup, "cup"], [x.nl, "National League"], [x.al, "American League"], [x.wl, "Washington League"]].filter(p => p[0]).map(([k, w]) => `${k} ${w}${k > 1 && /title|cup/.test(w) ? "s" : ""}`); return `${tn(t)} <span class="small muted">${parts.join(", ")}</span>`; });
+  const fin = C => { const g = C.fin.legs[0]; return `${tn(C.champ)}<div class="small muted">beat ${bNm(g.w === g.h ? g.v : g.h)} ${bScore(g)}</div>`; };
+  const champRows = run.seasons.map(s => `<tr><td class="n">${s.year}</td>${s.champs.map(t => `<td>${tn(t)}</td>`).join("")}</tr>`).join("");
+  const contRows = run.seasons.map(s => `<tr><td class="n">${s.year}</td>${s.cont.map(C => `<td>${fin(C)}</td>`).join("")}</tr>`).join("");
+  const nGames = c.games + (c.divs === 3 ? 5 : 4) + (c.legs === 2 ? 5 : 3);
+  $("#main").innerHTML = `
+  <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes replay the whole history. <button class="linkbtn" data-bact="reset">Reset to defaults</button></span></div>
+    <div class="opts">
+      <div class="opt"><span class="lab">Divisions in each league</span>${bSeg("divs", { 2: "Two (80 teams)", 3: "Three (120 teams)" }, c.divs)}
+        <div class="hint">Five leagues of ${c.divs} divisions of 8: the top ${40 * c.divs} programs, split by geography.${c.divs === 3 ? " The Premier clubs skip the first round of their cup." : ""}</div>
+        <span class="lab" style="margin-top:10px">League games</span>${bSeg("games", { 14: "Home and away (14)", 7: "Once (7)" }, c.games)}</div>
+      <div class="opt"><span class="lab">Up and down each year</span>${bSeg("move", { 1: "1", 2: "2" }, c.move)}
+        <div class="hint">Between each division and the one below it, inside the same league, purely on the table.</div>
+        <span class="lab" style="margin-top:10px">Seasons</span>${bSeg("seasons", { 5: "5", 10: "10", 20: "20" }, c.seasons)}
+        <div class="hint">${run.seasons[0].year} to ${run.seasons[last].year}.</div></div>
+      <div class="opt"><span class="lab">Continental ties</span>${bSeg("legs", { 2: "Two legs", 1: "One game" }, c.legs)}
+        <div class="hint">${c.legs === 2 ? "Quarterfinals and semifinals home and away on aggregate (the lower seed hosts first; level on aggregate, the second leg goes to overtime)." : "Quarterfinals and semifinals one game at the higher seed."} Finals are one game at a neutral site.</div>
+        <span class="lab" style="margin-top:10px">Offseason pull</span>${bSeg("pull", LPULL, c.pull)}
+        <div class="hint">Each offseason a rating moves a third of the way back toward ${c.pull === "level" ? "its division's (the money)" : c.pull === "program" ? "the program's own 2027 rating (the brand)" : "half its division's, half its own"}.</div></div>
+      <div class="opt"><span class="lab">Who's in</span>${bSeg("field", { rating: "By rating", fans: "Fans and prestige" }, c.field)}
+        <div class="hint">${c.field === "rating" ? "The top programs by 2027 preseason rating." : "Half fan-base size, half prestige."} Inside each league the best 8 start in the Premier.</div></div>
+    </div></section>
+  ${bControls()}
+  <div class="grid2">
+    <section class="card"><h2>League champions</h2><div class="tw"><table><thead><tr><th class="n">Year</th>${BREGS.map(x => `<th>${x[0]}</th>`).join("")}</tr></thead><tbody>${champRows}</tbody></table></div></section>
+    <section class="card"><h2>Continental winners</h2><div class="tw"><table><thead><tr><th class="n">Year</th>${BCOMP.map(x => `<th>${x[1]}</th>`).join("")}</tr></thead><tbody>${contRows}</tbody></table></div></section>
+  </div>
+  <div class="grid2">
+    <section class="card"><h2>How it works</h2>
+      <p class="small">Five regional leagues, like five countries. Each has ${c.divs} divisions of 8 that play everyone ${c.games === 14 ? "twice, home and away" : "once"} (${c.games} games). The top of the Premier is the champion; ${c.move} go up and down between divisions, only inside the league. No playoff.</p>
+      <p class="small">Every league also has a cup for all ${8 * c.divs} of its clubs: an open draw every round (first drawn hosts), so a ${BDIV[c.divs - 1]} side can knock out the champion. The final is at the league's big stadium after the last league week.</p>
+      <p class="small">Last season's finish sends 24 clubs to three continental competitions of 8, played midweek: the <b>National League</b> (the five champions and the three best runners-up), the <b>American League</b> (the cup winners, then the next best) and the <b>Washington League</b> (the next eight). No groups: ${c.legs === 2 ? "two-legged" : "one-game"} quarterfinals and semifinals, then all three finals on one Saturday. In ${run.seasons[0].year} the preseason order stands in for last season.</p>
+      <p class="small muted">A club that goes all the way in everything plays about ${nGames} games.</p></section>
+    <section class="card"><h2>Most trophies</h2><p class="small" style="line-height:2">${most.join("<br>")}</p></section>
+  </div>
+  <h2>The five leagues in ${run.seasons[0].year}</h2>
+  <div class="grid2">${BREGS.map((x, r) => `<section class="card"><h3>${x[0]}</h3>${run.seasons[0].div[r].map((ids, d) => `<p class="small"><b>${BDIV[d]}:</b> ${ids.map(bNm).join(", ")}</p>`).join("")}</section>`).join("")}</div>`;
+}
+function bLeagues() {
+  const run = bstate.run, s = run.seasons[bstate.year], r = bstate.reg, mv = bstate.cfg.move, ND = bstate.cfg.divs;
+  const table = x => {
+    const rows = x.table.map((t, k) => {
+      const rc = x.rec[t], zone = x.d === 0 && k === 0 ? bChip(BCOL[0], "Champion") : s.up[t] ? '<span class="chip">Up</span>' : s.down[t] ? '<span class="chip soon">Down</span>' : "";
+      const cut = (x.d > 0 && k === mv) || (x.d < ND - 1 && k === 8 - mv);
+      return `<tr class="click" data-bteam="${t}"${cut ? ' style="border-top:2px solid #333"' : ""}><td class="n">${k + 1}</td><td><span class="ncn">${tn(t)}${zone}</span></td><td class="n">${rc.w}-${rc.l}</td><td class="n">${rc.pf - rc.pa > 0 ? "+" : ""}${rc.pf - rc.pa}</td><td class="n">${Math.round(s.end[t])}</td></tr>`;
+    }).join("");
+    return `<section class="card" style="border-top:4px solid ${BCOL[x.d]}"><h2>${BREGS[r][0]} ${BDIV[x.d]}</h2><div class="tw"><table><thead><tr><th class="n">#</th><th>Team</th><th class="n">W-L</th><th class="n">Margin</th><th class="n">Rating</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+  };
+  $("#main").innerHTML = `${bControls()}${bYears()}${bRegPills()}<p class="muted small">${s.year}: lines mark the promotion and relegation places (${mv} each way). Ties break on head-to-head, then point margin. Rating is after the season. Tap a team for its schedule.</p>
+    <div class="ncs">${s.tab[r].map(table).join("")}</div>`;
+}
+const bGameLine = (g, extra = "") => `<tr><td>${g.w === g.h ? `<b>${bNm(g.h)}</b>` : bNm(g.h)} <span class="muted">${g.site ? "vs" : "v"}</span> ${g.w === g.v ? `<b>${bNm(g.v)}</b>` : bNm(g.v)}</td><td class="n nw">${g.hs}-${g.vs}</td>${extra}</tr>`;
+function bCups() {
+  const run = bstate.run, s = run.seasons[bstate.year], at = run.at[bstate.year];
+  const card = cup => `<section class="card"><h2>${BREGS[cup.r][0]} Cup</h2><p class="small"><span class="ncn">Winner: ${tn(cup.champ)}${bChip(BCOL[at[cup.champ].d], BDIV[at[cup.champ].d])}</span></p>
+    <div class="tw"><table><tbody>${cup.rounds.map((gs, i) => `<tr><th colspan="2" style="padding-top:10px">${cup.names[i]} <span class="muted small">${fmtDate(gs[0].date)}${gs[0].site ? " · " + esc(gs[0].site) : ""}</span></th></tr>${gs.map(g => bGameLine(g)).join("")}`).join("")}</tbody></table></div>
+    <p class="small muted">Home team first; bold won. Upsets: ${cup.rounds.flat().filter(g => at[g.w].d > at[g.w === g.h ? g.v : g.h].d).length}.</p></section>`;
+  $("#main").innerHTML = `${bControls()}${bYears()}<p class="muted small">${s.year}: every club in the league, an open draw each round, the first team drawn at home. The finals are at each league's big stadium on ${fmtDate(s.cups[0].rounds[s.cups[0].rounds.length - 1][0].date)}.</p><div class="grid2">${s.cups.map(card).join("")}</div>`;
+}
+function bCont() {
+  const run = bstate.run, s = run.seasons[bstate.year];
+  const tie = (T, sd) => {
+    const n = T.legs.length, w = t => t === T.w ? `<b>${bNm(t)}</b>` : bNm(t);
+    const legs = T.legs.map(g => `${bNm(g.h)} ${g.hs}-${g.vs} ${bNm(g.v)}`).join("; ");
+    return `<tr><td class="nw"><span class="muted small">${sd[T.a]}</span> ${w(T.a)}<br><span class="muted small">${sd[T.b]}</span> ${w(T.b)}</td><td class="n nw">${n === 2 ? `${T.aggA}<br>${T.aggB}` : `${T.legs[0].h === T.a ? T.legs[0].hs : T.legs[0].vs}<br>${T.legs[0].h === T.b ? T.legs[0].hs : T.legs[0].vs}`}</td><td class="small muted">${n === 2 ? `${legs}${T.tied ? ". Level on aggregate: won in overtime of the second leg." : ""}` : esc(T.legs[0].site || `at ${TEAM[T.legs[0].h].name}`)}</td></tr>`;
+  };
+  const card = C => `<section class="card" style="border-top:4px solid ${BCOMP.find(x => x[0] === C.id)[3]}"><h2>${C.name}</h2>
+    <p class="small"><span class="ncn">Winner: ${tn(C.champ)}</span> <span class="muted">· final ${fmtDate(C.fin.legs[0].date)}, ${esc(C.venue)}</span></p>
+    <div class="tw"><table><thead><tr><th>Seed · team</th><th>How they got in</th></tr></thead><tbody>${C.seeds.map(x => `<tr><td class="nw"><span class="ncn"><span class="muted small">${x.seed}</span>${tn(x.t)}</span></td><td class="small">${esc(x.why)}</td></tr>`).join("")}</tbody></table></div>
+    ${[["Quarterfinals", C.qf], ["Semifinals", C.sf], ["Final", [C.fin]]].map(([nm, L]) => `<h3>${nm}</h3><div class="tw"><table><tbody>${L.map(T => tie(T, C.sd)).join("")}</tbody></table></div>`).join("")}</section>`;
+  $("#main").innerHTML = `${bControls()}${bYears()}<p class="muted small">${s.year}: qualified on ${s.pre ? "the preseason order (there's no 2026 table)" : `the ${s.year - 1} tables and cups`}. ${bstate.cfg.legs === 2 ? "Aggregate score shown; the lower seed hosted the first leg." : "One game at the higher seed."} Bold went through.</p>
+    <div class="grid2">${s.cont.map(card).join("")}</div>`;
+}
+function bHistory() {
+  const run = bstate.run, ND = bstate.cfg.divs;
+  const mark = (s, t) => [s.champs.includes(t) ? "★" : "", s.cups.some(x => x.champ === t) ? "C" : "", ...s.cont.filter(C => C.champ === t).map(C => C.id === "nl" ? "N" : C.id === "al" ? "A" : "W"), s.up[t] ? "▲" : s.down[t] ? "▼" : ""].join("");
+  const cell = (si, t) => { const p = run.at[si][t], s = run.seasons[si], x = s.tab[p.r][p.d]; return `<td class="n" style="background:${BCOL[p.d]};color:#fff;font-size:12px;padding:3px 4px;white-space:nowrap" title="${BDIV[p.d]}: ${x.table.indexOf(t) + 1} of 8, ${x.rec[t].w}-${x.rec[t].l}">${["P", "1", "2"][p.d]}${mark(s, t)}</td>`; };
+  const avg = t => run.at.reduce((s2, m) => s2 + m[t].d, 0);
+  const body = BREGS.map((R0, r) => `<tr><th colspan="${run.seasons.length + 1}" style="padding-top:12px">${R0[0]}</th></tr>` + run.regions[r].slice().sort((a, b) => avg(a) - avg(b) || TEAM[b].elo - TEAM[a].elo)
+    .map(t => `<tr class="click" data-bteam="${t}"><td style="white-space:nowrap">${tn(t)}</td>${run.seasons.map((s, si) => cell(si, t)).join("")}</tr>`).join("")).join("");
+  $("#main").innerHTML = `${bControls()}<p class="muted small">Every club's division each season, league by league. ★ league champion, C cup winner, N National League, A American League, W Washington League; ▲ promoted that year, ▼ relegated. Hover a cell for the finish; tap a team for its schedule.</p>
+    <div class="actions">${BDIV.slice(0, ND).map((n, d) => bChip(BCOL[d], `${["P", "1", "2"][d]} ${n}`)).join(" ")}</div>
+    <div class="tw"><table><thead><tr><th>Team</th>${run.seasons.map(s => `<th class="n">${String(s.year).slice(2)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+function bSchedView() {
+  const run = bstate.run, s = run.seasons[bstate.year], id = bstate.team, p = run.at[bstate.year][id];
+  if (!p) { bstate.team = run.pool[0]; return bSchedView(); }
+  const x = s.tab[p.r][p.d], rows = [], rec = { w: 0, l: 0 }, lg = { w: 0, l: 0 };
+  const cname = g => g.comp === "lg" ? `${BDIV[g.d]}` : g.comp === "cup" ? `${BREGS[g.r][0]} Cup: ${g.round}` : `${BCOMP.find(y => y[0] === g.comp)[1]}: ${g.round}`;
+  s.games.filter(g => g.h === id || g.v === id).sort((a, b) => a.date - b.date).forEach(g => {
+    const me = g.h === id, my = me ? g.hs : g.vs, th = me ? g.vs : g.hs; rec[my > th ? "w" : "l"]++; if (g.comp === "lg") lg[my > th ? "w" : "l"]++;
+    rows.push(schedRow(g.comp === "lg" ? g.wk : "—", fmtDate(g.date, g.comp !== "lg" && g.comp !== "cup"), g.site ? "vs" : me ? "vs" : "@", me ? g.v : g.h, g.site ? `Neutral site · ${g.site}` : "", cname(g), my, th, `${rec.w}-${rec.l}`));
+  });
+  const cupRun = s.cups[p.r], cupOut = cupRun.champ === id ? "Won it" : (() => { const lost = cupRun.rounds.flat().find(g => (g.h === id || g.v === id) && g.w !== id); return lost ? `Out in the ${lost.round.toLowerCase()}` : "—"; })();
+  const conts = s.cont.filter(C => C.sd[id]).map(C => { const out = C.champ === id ? "won it" : [C.fin, ...C.sf, ...C.qf].find(T => (T.a === id || T.b === id) && T.w !== id); return `${C.name} (seed ${C.sd[id]}): ${typeof out === "string" ? out : out ? `out in the ${out === C.fin ? "final" : C.sf.includes(out) ? "semifinals" : "quarterfinals"}` : ""}`; });
+  const path = run.seasons.map((ss, si) => { const q = run.at[si][id], t = ss.tab[q.r][q.d]; return `${ss.year}: ${BDIV[q.d]}, ${bOrd(t.table.indexOf(id) + 1)}${ss.champs.includes(id) ? " (champion)" : ss.up[id] ? " (promoted)" : ss.down[id] ? " (relegated)" : ""}${ss.cups.some(c2 => c2.champ === id) ? ", cup winner" : ""}${ss.cont.filter(C => C.champ === id).map(C => `, ${C.name} winner`).join("")}`; }).join("<br>");
+  $("#main").innerHTML = `${bControls()}${bYears()}
+    <div class="actions"><select id="bTeamPick" aria-label="Team">${[...run.pool].sort((a, b) => TEAM[a].name.localeCompare(TEAM[b].name)).map(t => `<option value="${t}" ${t === id ? "selected" : ""}>${esc(TEAM[t].name)}</option>`).join("")}</select></div>
+    <div class="grid2"><section class="card"><h2>${tn(id)}</h2>
+      <table><tbody><tr><td>${s.year} league</td><td>${BREGS[p.r][0]} ${BDIV[p.d]}: ${bOrd(x.table.indexOf(id) + 1)} of 8, ${lg.w}-${lg.l}${s.champs.includes(id) ? ", champion" : s.up[id] ? ", promoted" : s.down[id] ? ", relegated" : ""}</td></tr>
+        <tr><td>Cup</td><td>${cupOut}</td></tr>
+        <tr><td>Continental</td><td>${conts.length ? conts.join("<br>") : "Didn't qualify"}</td></tr>
+        <tr><td>All games</td><td>${rec.w}-${rec.l}</td></tr>
+        <tr><td>Rating</td><td class="n">${Math.round(s.start[id])} → ${Math.round(s.end[id])}</td></tr></tbody></table>
+      <h3>Every season</h3><p class="small">${path}</p></section>
+      <section class="card"><h2>${s.year} season</h2><div class="tw"><table><thead><tr><th class="n">Wk</th><th></th><th>Opponent</th><th>Competition</th><th>Result</th><th class="n">Record</th></tr></thead><tbody>${rows.join("")}</tbody></table></div></section></div>`;
+}
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-btab],[data-bact],[data-bset],[data-byear],[data-breg],[data-bteam]"); if (!t || !bstate) return;
+  if (t.dataset.btab) { location.hash = "#big5/" + t.dataset.btab; return; }
+  if (t.dataset.byear != null) { bstate.year = +t.dataset.byear; viewBig5(); return; }
+  if (t.dataset.breg != null) { bstate.reg = +t.dataset.breg; viewBig5(); return; }
+  if (t.dataset.bteam) { bstate.team = t.dataset.bteam; location.hash = "#big5/schedule"; return; }
+  const c = bstate.cfg;
+  if (t.dataset.bset) { const k = t.dataset.bset, v = t.dataset.bval; c[k] = ["pull", "field"].includes(k) ? v : +v; bApply(); return; }
+  const act = t.dataset.bact;
+  if (act === "sim") { bstate.run = bRun(c, (Math.random() * 1e9) | 0); viewBig5(); }
+  if (act === "seed") { const v = parseInt($("#bSeed").value, 10); if (Number.isFinite(v)) { bstate.run = bRun(c, v); viewBig5(); } }
+  if (act === "reset") { bstate.cfg = bNorm({}); bApply(false); }
+});
+document.addEventListener("change", e => { if (e.target.id === "bTeamPick" && bstate) { bstate.team = e.target.value; bSchedView(); } });
+
 function route() {
   const [page, tab] = location.hash.replace(/^#/, "").split("/");
   if (page === "independent") viewIndependent(TABS.some(t => t[0] === tab) ? tab : "overview");
   else if (NVS[page]) { nUse(page); viewNfl(NTABS.some(t => t[0] === tab) ? tab : "overview"); }
   else if (page === "g6") viewG6(GTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (LVS[page]) { lUse(page); viewLg(LTABS.some(t => t[0] === tab) ? tab : "overview"); }
+  else if (page === "big5") viewBig5(BTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (MSCN[page]) { mScenario(page); viewMega(MTABS.some(t => t[0] === tab) ? tab : "overview"); }
   else viewHome();
   window.scrollTo(0, 0);
