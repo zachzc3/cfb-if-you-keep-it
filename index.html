@@ -861,6 +861,7 @@ const SCENARIOS = [
   { id: "clubcup", live: true, title: "Club World Cup", tag: "Every four years", d: "The Big Five's best 32 clubs in one summer tournament: every continental winner of the cycle, each region's champion, then the best by a four-year coefficient. Eight groups of four, then a 16-team knockout." },
   { id: "money", live: true, title: "Money Pyramid", tag: "Debt and deductions", d: "Promotion and relegation with the books open: TV money falls off a cliff below the top, the relegated get parachutes, owners set the wages and wages buy strength. Overspend and it's administration (12 points docked) or liquidation back to the bottom." },
   { id: "markets", live: true, title: "NFL Markets", tag: "32 cities, 32 programs", d: "Only programs in an NFL market survive, one per city, playing as that market's team: LSU for New Orleans, Notre Dame for Chicago, Georgia for Atlanta. Alabama, Clemson and Oregon are gone. NFL divisions, a 17-game schedule and a 14-team playoff." },
+  { id: "states", live: true, title: "State Super Teams", tag: "One team per state", d: "Every state's programs merged into one super team: Texas is Texas, A&M, TCU, Baylor, Tech and Houston on one roster; Alabama is Alabama plus Auburn. The best players start. A Swiss season and a playoff decide the best state." },
   { id: "pcsa2032", title: "2032 Under the PCSA", tag: "Projection", d: "If the Protect College Sports Act becomes law: 19-team caps, the $700 million rule and what the map looks like in 2032." },
 ];
 function viewHome() {
@@ -3002,7 +3003,7 @@ function gBracket(R, elo, seeds, rounds, better, siteOf) {
       const x = slots[k], y = slots[k + 1], pos = k / 2;
       if (!x || !y) { next.push(x || y); if (ri === 0 && (x || y)) byeSlots.push({ pos, team: x || y }); continue; }
       const [hi, lo] = better(x, y) ? [x, y] : [y, x], r = gGame(R, elo, hi, lo, rd.campus ? 1 : 0);
-      games.push({ ri, pos, round: rd.name, date: rd.date, a: hi, b: lo, w: r.w, sa: r.sa, sb: r.sb, site: rd.campus ? `${TEAM[hi].name} campus` : siteOf(rd, pos), host: rd.campus ? hi : null });
+      games.push({ ri, pos, round: rd.name, date: rd.date, a: hi, b: lo, w: r.w, sa: r.sa, sb: r.sb, site: rd.campus ? `${TEAM[hi] ? TEAM[hi].name : hi} campus` : siteOf(rd, pos), host: rd.campus ? hi : null });
       next.push(r.w);
     }
     slots = next;
@@ -5612,6 +5613,180 @@ document.addEventListener("click", e => {
   if (act === "reset") { vstate.cfg = vNorm({}); vApply(false); }
 });
 document.addEventListener("change", e => { if (e.target.id === "vTeamPick" && vstate) { vstate.team = e.target.value; vTeamView(); } });
+// ====================== State Super Teams: every state's programs merged into one ======================
+// Each state's programs combine into a single super team: Texas is Texas, Texas A&M, TCU, Baylor, Texas Tech, Houston and the
+// rest on one roster. The best players win the jobs, so a deep state is stronger than its best program; a state with one
+// program is just that program. The super teams play a Swiss season (paired by record) and a playoff.
+const JKEY = "cfbiyki.states.v1";
+const JDEF = { field: "all", merge: "best", rounds: 11, playoff: 12, seasons: 10 };
+const JSN = { AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut", DE: "Delaware", DC: "D.C.", FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Louisiana", ME: "Maine", MD: "Maryland", MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi", MO: "Missouri", MT: "Montana", NE: "Nebraska", NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey", NM: "New Mexico", NY: "New York", NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania", RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont", VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming" };
+const JFIN = ["Missed the playoff", "First round", "Quarterfinals", "Semifinals", "Runner-up", "Runner-up", "Champion"], JFS = ["", "R1", "QF", "SF", "RU", "RU", "W"];
+const JCOL = ["transparent", "#c9d3c6", "#94b47f", "#6f9a5c", "#d0a03c", "#d0a03c", "#1d5e3a"];
+const JSITE = ["AT&T Stadium, Arlington, TX", "Mercedes-Benz Stadium, Atlanta, GA", "Rose Bowl, Pasadena, CA", "Caesars Superdome, New Orleans, LA", "Hard Rock Stadium, Miami Gardens, FL", "Lucas Oil Stadium, Indianapolis, IN"];
+let jstate = null;
+function jNorm(c) {
+  c = c && typeof c === "object" ? c : {};
+  for (const [k, v] of Object.entries(JDEF)) if (c[k] == null) c[k] = v;
+  if (!["all", "power"].includes(c.field)) c.field = "all";
+  if (!["best", "avg"].includes(c.merge)) c.merge = "best";
+  if (![9, 11].includes(c.rounds)) c.rounds = 11;
+  if (![8, 12].includes(c.playoff)) c.playoff = 12;
+  if (![5, 10, 20].includes(c.seasons)) c.seasons = 10;
+  return c;
+}
+// the merge. Best players: the top program's rating plus a depth bonus from every other program, each counting less the
+// further it trails (150 points at most). Everyone plays: the plain average, so a state full of small programs is dragged down.
+function jTeams(c) {
+  const pool = c.field === "power" ? BASE : nAll(), by = {};
+  pool.forEach(t => (by[TEAM[t].state] = by[TEAM[t].state] || []).push(t));
+  return Object.entries(by).map(([ab, L]) => {
+    L = L.slice().sort((a, b) => TEAM[b].elo - TEAM[a].elo);
+    const e1 = TEAM[L[0]].elo, w = L.map(t => 2 ** ((TEAM[t].elo - e1) / 120)), W = w.reduce((a, b) => a + b, 0), S = W - 1;
+    const elo = c.merge === "avg" ? L.reduce((a, t) => a + TEAM[t].elo, 0) / L.length : e1 + 150 * (1 - 2 ** -S);
+    const fans = L.reduce((a, t) => a + nFanV(t), 0), home = L.slice().sort((a, b) => nFanV(b) - nFanV(a))[0];
+    return { id: JSN[ab] || ab, ab, members: L, share: Object.fromEntries(L.map((t, i) => [t, w[i] / W])), base: elo, best: e1, fans, home };
+  }).sort((a, b) => b.base - a.base);
+}
+function jRun(c, seed) {
+  const R = rng(seed), teams = jTeams(c), ids = teams.map(x => x.id), info = Object.fromEntries(teams.map(x => [x.id, x]));
+  const elo = {}; teams.forEach(x => elo[x.id] = x.base);
+  const N = Math.min(c.playoff, ids.length - (ids.length % 2 ? 1 : 0)), seasons = [];
+  for (let k = 0; k < c.seasons; k++) {
+    const y = 2027 + k, st = {}, start = { ...elo }; ids.forEach(t => st[t] = { w: 0, l: 0, pf: 0, pa: 0, h: 0, a: 0, opp: new Set(), last: 0 });
+    const end = zLastSat(y), first = end - (c.rounds - 1) * 7 * DAY, rounds = [], bye = {};
+    for (let r = 0; r < c.rounds; r++) {
+      const date = first + r * 7 * DAY, games = [];
+      let field = ids;
+      if (ids.length % 2) { const cand = ids.filter(t => !bye[t]).sort((a, b) => st[a].w - st[b].w || elo[a] - elo[b]); const b = cand[0] || ids[0]; bye[b] = r + 1; field = ids.filter(t => t !== b); }   // odd field: one team sits each week, the lowest record that hasn't yet
+      zPair(R, field, st, elo, { pairing: "dutch" }).forEach(([h, v]) => {
+        const x = gGame(R, elo, h, v, 1); games.push({ r, date, h, v, hs: x.sa, vs: x.sb, w: x.w });
+        st[h].h++; st[v].a++; st[h].last = 1; st[v].last = -1; st[h].opp.add(v); st[v].opp.add(h);
+        st[h].pf += x.sa; st[h].pa += x.sb; st[v].pf += x.sb; st[v].pa += x.sa; st[x.w].w++; st[x.w === h ? v : h].l++;
+      });
+      rounds.push(games);
+    }
+    // the table: win percentage (byes leave some a game short), then strength of schedule, then margin
+    ids.forEach(t => { st[t].buch = [...st[t].opp].reduce((s, o) => s + st[o].w, 0); });
+    const pct = t => st[t].w / Math.max(1, st[t].w + st[t].l);
+    const table = ids.slice().sort((a, b) => pct(b) - pct(a) || st[b].buch - st[a].buch || (st[b].pf - st[b].pa) - (st[a].pf - st[a].pa) || elo[b] - elo[a]);
+    const seeds = table.slice(0, N), sd = {}; seeds.forEach((t, i) => sd[t] = i + 1);
+    const names = N === 8 ? ["Quarterfinals", "Semifinals", "Final"] : ["First round", "Quarterfinals", "Semifinals", "Final"];
+    const fy = y + 1, site = JSITE[k % JSITE.length];
+    const rds = names.map((name, i) => ({ name, campus: name !== "Final", date: name === "Final" ? Date.UTC(fy, 0, 18) : name === "Semifinals" ? Date.UTC(fy, 0, 9) : name === "Quarterfinals" ? Date.UTC(fy, 0, 1) - (N === 8 ? 0 : 0) : end + 21 * DAY }));
+    const br = gBracket(R, elo, seeds, rds, (a, b) => sd[a] < sd[b], rd => rd.name === "Final" ? site : "");
+    const fin = {}; ids.forEach(t => fin[t] = 0); seeds.forEach(t => fin[t] = 1);
+    const lv = { "First round": 1, Quarterfinals: 2, Semifinals: 3, Final: 4 };
+    br.games.forEach(g => { const l = g.w === g.a ? g.b : g.a; fin[l] = lv[g.round] || 1; });
+    fin[br.champ] = 6;
+    seasons.push({ year: y, st, rounds, table, seeds, sd, names, br, champ: br.champ, fin, start, site, bye });
+    ids.forEach(t => { elo[t] += (info[t].base - elo[t]) * D.regress + 25 * R.normal(); });
+  }
+  return { seed, teams, info, ids, seasons };
+}
+// ---------- State Super Teams: state and views ----------
+function jInit() {
+  if (jstate) return;
+  let cfg; try { cfg = JSON.parse(localStorage.getItem(JKEY)); } catch (e) { cfg = null; }
+  cfg = jNorm(cfg); jstate = { cfg, tab: "overview", yr: 0, team: "Texas", run: jRun(cfg, 2027) };
+}
+function jApply(keepSeed = true) {
+  jstate.cfg = jNorm(jstate.cfg);
+  try { localStorage.setItem(JKEY, JSON.stringify(jstate.cfg)); } catch (e) { /* private window */ }
+  jstate.run = jRun(jstate.cfg, keepSeed ? jstate.run.seed : 2027); jstate.yr = Math.min(jstate.yr, jstate.cfg.seasons - 1);
+  viewStates();
+}
+const JTABS = [["overview", "Overview"], ["rosters", "The teams"], ["season", "Season"], ["team", "Team"], ["history", "History"]];
+function viewStates(tab) {
+  jInit(); jstate.tab = tab || jstate.tab;
+  const c = jstate.cfg, run = jstate.run;
+  if (!run.info[jstate.team]) jstate.team = run.ids[0];
+  $("#rail").hidden = false;
+  $("#tabs").innerHTML = JTABS.map(([k, l]) => `<button role="tab" aria-selected="${k === jstate.tab}" data-jtab="${k}">${l}</button>`).join("");
+  $("#sub").textContent = `State Super Teams: each state's ${c.field === "power" ? "power-conference " : ""}programs merged into one team, ${c.seasons} seasons from 2027.`;
+  $("#tally").innerHTML = `<div><b>${run.ids.length}</b><span>Super teams</span></div><div><b>${run.teams.reduce((a, x) => a + x.members.length, 0)}</b><span>Programs merged</span></div><div><b>${c.seasons}</b><span>Seasons</span></div><div><b>${new Set(run.seasons.map(s => s.champ)).size}</b><span>Champions</span></div>`;
+  ({ overview: jOverview, rosters: jRosterView, season: jSeasonView, team: jTeamView, history: jHistView })[jstate.tab]();
+}
+const jSeg = (name, opts, cur) => `<div class="seg" role="group">${opts.map(([k, l]) => `<button data-jset="${name}" data-jval="${k}" aria-pressed="${k === String(cur)}">${esc(l)}</button>`).join("")}</div>`;
+const jControls = () => `<div class="actions"><button class="btn" data-jact="sim">Simulate a new history</button>
+  <label class="small muted">Seed <input id="jSeed" type="number" value="${jstate.run.seed}" style="width:110px"></label><button class="btn ghost" data-jact="seed">Replay seed</button></div>`;
+const jYears = () => bPills("jyr", jstate.run.seasons.map(s => String(s.year)), jstate.yr);
+const jLogo = id => { const x = jstate.run.info[id]; return x ? logo(x.home) : ""; };
+const jNm = id => `<span class="team">${jLogo(id)}<span>${esc(id)}</span></span>`;
+const jRec = r => `${r.w}-${r.l}`;
+function jOverview() {
+  const c = jstate.cfg, run = jstate.run;
+  const rows = run.seasons.map((s, i) => { const F = s.br.games[s.br.games.length - 1], L = F.w === F.a ? F.b : F.a, ws = F.w === F.a ? F.sa : F.sb, ls = F.w === F.a ? F.sb : F.sa;
+    return `<tr class="click" data-jyr="${i}" data-jgo="season"><td class="n">${s.year}</td><td>${jNm(s.champ)}</td><td class="n">${jRec(s.st[s.champ])}</td><td class="small">beat ${esc(L)} ${ws}-${ls}</td></tr>`; }).join("");
+  const titles = {}; run.seasons.forEach(s => titles[s.champ] = (titles[s.champ] || 0) + 1);
+  const top = run.teams.slice(0, 8);
+  $("#main").innerHTML = `
+  <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes replay the whole history. <button class="linkbtn" data-jact="reset">Reset to defaults</button></span></div>
+    <div class="opts">
+      <div class="opt"><span class="lab">Programs</span>${jSeg("field", [["all", "All FBS"], ["power", "Power conferences only"]], c.field)}
+        <div class="hint">${c.field === "all" ? "Every FBS program joins its state's team, Group of Six included." : "Only power-conference programs: some states have nobody and drop out."}</div></div>
+      <div class="opt"><span class="lab">How rosters merge</span>${jSeg("merge", [["best", "Best players start"], ["avg", "Everyone plays"]], c.merge)}
+        <div class="hint">${c.merge === "best" ? "The best players from every program win the jobs: depth makes a state stronger, never weaker." : "Every program gets equal snaps: the team is the average of its programs, so lots of small schools drag a state down."}</div></div>
+      <div class="opt"><span class="lab">Season</span>${jSeg("rounds", [["11", "11 games"], ["9", "9 games"]], c.rounds)}
+        <div class="hint">Paired by record each week (Swiss), no repeats.</div></div>
+      <div class="opt"><span class="lab">Playoff</span>${jSeg("playoff", [["12", "12 teams"], ["8", "8 teams"]], c.playoff)}
+        <div class="hint">Seasons: ${jSeg("seasons", [["5", "5"], ["10", "10"], ["20", "20"]], c.seasons)}</div></div>
+    </div></section>
+  ${jControls()}
+  <div class="grid2">
+    <section class="card wct"><h2>Champions</h2><div class="tw"><table><thead><tr><th class="n">Year</th><th>Champion</th><th class="n">Record</th><th>Final</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="small muted">Most titles: ${Object.entries(titles).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${esc(t)} ${n}`).join(", ")}.</p></section>
+    <section class="card"><h2>How it works</h2>
+      <p class="small">Every state's programs become one team. The strongest on paper: ${top.map(x => `${esc(x.id)} (${x.members.length})`).join(", ")}.</p>
+      <p class="small">${c.merge === "best" ? "With the best players starting, a super team is its best program plus a depth bonus: every other program adds players good enough to start, the more the closer it is to the best one, up to 150 rating points. Texas, with a dozen programs, gets nearly all of it; Alabama gets Auburn's starters and little else; a one-program state is just that program." : "With everyone playing, a super team is the plain average of its programs, so a state with one big program beats a state with one big program and five small ones."}</p>
+      <p class="small">The season is Swiss: each week teams are paired with others on the same record and never meet twice${run.ids.length % 2 ? "; with an odd number of states one team sits each week and the table goes by win percentage" : ""}. The top ${Math.min(c.playoff, run.ids.length)} make the playoff: higher seed hosts until the final at a neutral site. Every offseason each team drifts back toward its merged strength, plus some luck.</p></section>
+  </div>`;
+}
+function jRosterView() {
+  const run = jstate.run;
+  const rows = run.teams.map((x, i) => `<tr class="click" data-jteam="${esc(x.id)}"><td class="n">${i + 1}</td><td style="white-space:nowrap">${jNm(x.id)}</td><td class="n"><b>${Math.round(x.base)}</b></td><td class="n small">${x.base > x.best ? "+" : ""}${Math.round(x.base - x.best)}</td><td class="n">${x.members.length}</td>
+    <td style="white-space:normal;min-width:320px"><div style="display:flex;height:10px;border-radius:3px;overflow:hidden;margin:3px 0">${x.members.map((t, k) => `<div title="${esc(TEAM[t].name)} ${Math.round(x.share[t] * 100)}%" style="width:${(x.share[t] * 100).toFixed(2)}%;background:#${TEAM[t].c1 || "777"};${k ? "border-left:1px solid #fff" : ""}"></div>`).join("")}</div>
+      <span class="small">${x.members.map(t => `${esc(TEAM[t].name)} <span class="muted">${Math.round(x.share[t] * 100)}%</span>`).join(" · ")}</span></td><td class="n">${run.seasons.filter(s => s.champ === x.id).length || ""}</td></tr>`).join("");
+  $("#main").innerHTML = `${jControls()}<p class="muted small">Every super team, strongest first. Rating is the merged team's strength; +/- is against the state's best program on its own. The bar shows roughly how the starting lineup splits between the programs (${jstate.cfg.merge === "best" ? "the better the program, the more starters" : "everyone equal"}).</p>
+    <section class="card wct"><div class="tw"><table><thead><tr><th class="n">#</th><th>State</th><th class="n">Rating</th><th class="n">vs best</th><th class="n">Programs</th><th>Lineup</th><th class="n">Titles</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+}
+function jSeasonView() {
+  const run = jstate.run, s = run.seasons[jstate.yr], G = s.br.games, top = s.names.length - 1;
+  const node = (ri, pos) => { const g = G.find(x => x.ri === ri && x.pos === pos); if (!g) return null;
+    return { i: ri, rows: [g.a, g.b].map(t => ({ t, seed: s.sd[t], sc: t === g.a ? g.sa : g.sb, win: g.w === t })), note: `${g.round} · ${fmtDate(g.date)} · ${g.host ? "at " + esc(g.host) : esc(g.site || "")}`, kids: ri ? [node(ri - 1, 2 * pos), node(ri - 1, 2 * pos + 1)] : [] }; };
+  const rows = s.table.map((t, i) => `<tr class="click" data-jteam="${esc(t)}"${i === s.seeds.length ? ' style="border-top:2px solid #333"' : ""}><td class="n">${i + 1}</td><td style="white-space:nowrap">${jNm(t)}</td><td class="n"><b>${jRec(s.st[t])}</b></td><td class="n">${s.st[t].buch}</td><td class="n">${s.st[t].pf - s.st[t].pa > 0 ? "+" : ""}${s.st[t].pf - s.st[t].pa}</td><td class="small">${JFIN[s.fin[t]]}</td></tr>`).join("");
+  $("#main").innerHTML = `${jControls()}${jYears()}<section class="card"><h2>${s.year} playoff</h2><p class="small"><span class="ncn">Champion: ${jNm(s.champ)}</span> <span class="muted">· final at ${esc(s.site)}</span></p>
+    <div class="bk">${bTree(node(top, 0), 200)}</div></section>
+    <section class="card wct"><h2>${s.year} table</h2><p class="small muted">Win percentage, then strength of schedule (opponents' wins), then point margin. The line marks the playoff cut.</p><div class="tw"><table><thead><tr><th class="n">#</th><th>State</th><th class="n">W-L</th><th class="n">SOS</th><th class="n">PD</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+}
+function jTeamView() {
+  const run = jstate.run, t = jstate.team, x = run.info[t], s = run.seasons[jstate.yr];
+  const rows = run.seasons.map(q => `<tr><td class="n">${q.year}</td><td class="n"><b>${jRec(q.st[t])}</b></td><td class="n">${q.table.indexOf(t) + 1}</td><td class="n">${q.sd[t] || "–"}</td><td class="small">${JFIN[q.fin[t]]}</td><td class="n">${Math.round(q.start[t])}</td></tr>`).join("");
+  const games = s.rounds.flat().filter(g => g.h === t || g.v === t);
+  $("#main").innerHTML = `${jControls()}<div class="actions"><select id="jTeamPick" aria-label="State">${run.ids.slice().sort().map(i => `<option ${i === t ? "selected" : ""}>${esc(i)}</option>`).join("")}</select></div>
+    <div class="grid2"><section class="card wct"><h2>${jNm(t)}</h2><p class="small">${x.members.map(m => `${tn(m)} <span class="muted small">${Math.round(x.share[m] * 100)}%</span>`).join(" ")}</p>
+      <p class="small muted">Merged rating ${Math.round(x.base)} (best program alone ${Math.round(x.best)}). Home games at ${esc(TEAM[x.home].stadium || TEAM[x.home].name)}.</p>
+      <div class="tw"><table><thead><tr><th class="n">Year</th><th class="n">W-L</th><th class="n">Finish</th><th class="n">Seed</th><th>Playoff</th><th class="n">Rating</th></tr></thead><tbody>${rows}</tbody></table></div></section>
+    <section class="card wct"><h2>${s.year} schedule</h2>${jYears()}<div class="tw"><table><tbody>${games.map(g => { const home = g.h === t, o = home ? g.v : g.h, us = home ? g.hs : g.vs, th = home ? g.vs : g.hs;
+      return `<tr><td class="n small">Wk ${g.r + 1}</td><td class="small nw">${fmtDate(g.date)}</td><td class="small muted">${home ? "vs" : "@"}</td><td>${jNm(o)}</td><td class="n ${g.w === t ? "W" : "L"}">${g.w === t ? "W" : "L"} ${us}-${th}</td></tr>`; }).join("")}${s.bye[t] ? `<tr><td class="n small">Wk ${s.bye[t]}</td><td colspan="4" class="small muted">Bye</td></tr>` : ""}</tbody></table></div></section></div>`;
+}
+function jHistView() {
+  const run = jstate.run, sc = t => run.seasons.reduce((a, s) => a + (s.fin[t] ? 2 ** s.fin[t] : 0) + s.st[t].w / 20, 0), ids = run.ids.slice().sort((a, b) => sc(b) - sc(a));
+  $("#main").innerHTML = `${jControls()}<p class="muted small">Every state's wins each season, shaded by how far it went (R1 first round, QF, SF, RU runner-up, W champion).</p>
+    <div class="tw"><table><thead><tr><th>State</th>${run.seasons.map(s => `<th class="n">${String(s.year).slice(2)}</th>`).join("")}<th class="n">Titles</th></tr></thead><tbody>${ids.map(t => `<tr class="click" data-jteam="${esc(t)}"><td style="white-space:nowrap">${jNm(t)}</td>${run.seasons.map(s => { const f = s.fin[t]; return `<td class="n" style="background:${JCOL[f]};color:${f >= 6 ? "#fff" : "var(--ink)"};font-size:11px" title="${JFIN[f]}">${s.st[t].w}${f ? " " + JFS[f] : ""}</td>`; }).join("")}<td class="n">${run.seasons.filter(s => s.champ === t).length || ""}</td></tr>`).join("")}</tbody></table></div>`;
+}
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-jtab],[data-jact],[data-jset],[data-jyr],[data-jteam]"); if (!t || !jstate) return;
+  if (t.dataset.jtab) { location.hash = "#states/" + t.dataset.jtab; return; }
+  if (t.dataset.jyr != null) { jstate.yr = +t.dataset.jyr; if (t.dataset.jgo) location.hash = "#states/" + t.dataset.jgo; else viewStates(); return; }
+  if (t.dataset.jteam) { jstate.team = t.dataset.jteam; location.hash = "#states/team"; return; }
+  const c = jstate.cfg;
+  if (t.dataset.jset) { const k = t.dataset.jset, v = t.dataset.jval; c[k] = ["field", "merge"].includes(k) ? v : +v; jApply(); return; }
+  const act = t.dataset.jact;
+  if (act === "sim") { jstate.run = jRun(c, (Math.random() * 1e9) | 0); viewStates(); }
+  if (act === "seed") { const v = parseInt($("#jSeed").value, 10); if (Number.isFinite(v)) { jstate.run = jRun(c, v); viewStates(); } }
+  if (act === "reset") { jstate.cfg = jNorm({}); jApply(false); }
+});
+document.addEventListener("change", e => { if (e.target.id === "jTeamPick" && jstate) { jstate.team = e.target.value; jTeamView(); } });
 function route() {
   const [page, tab] = location.hash.replace(/^#/, "").split("/");
   if (page === "independent") viewIndependent(TABS.some(t => t[0] === tab) ? tab : "overview");
@@ -5626,6 +5801,7 @@ function route() {
   else if (page === "clubcup") viewCWC(XTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (page === "money") viewMoney(YTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (page === "markets") viewMarkets(VTABS.some(t => t[0] === tab) ? tab : "overview");
+  else if (page === "states") viewStates(JTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (MSCN[page]) { mScenario(page); viewMega(MTABS.some(t => t[0] === tab) ? tab : "overview"); }
   else viewHome();
   window.scrollTo(0, 0);
