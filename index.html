@@ -63,6 +63,8 @@ main { padding-block: 20px 60px; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 14px; }
 .grid2 > *, .scen > * { min-width: 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 14px; }
+#rbar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 50; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; max-width: calc(100% - 24px); padding: 10px 14px; background: var(--card, #fff); border: 1px solid rgba(0,0,0,.15); border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.18); font-size: 14px; }
+#rbar[hidden] { display: none; }
 .btn { border: 1px solid var(--turf); background: var(--turf); color: #fff; padding: 8px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; }
 .btn.ghost { background: transparent; color: var(--turf); }
 .btn:disabled { opacity: .5; cursor: default; }
@@ -870,6 +872,7 @@ function viewHome() {
   $("#tally").innerHTML = `<div><b>${SCENARIOS.filter(s => s.live).length}</b><span>Live</span></div><div><b>${SCENARIOS.filter(s => !s.live).length}</b><span>Coming</span></div>`;
   $("#main").innerHTML = `
     <p class="lead">Pick a scenario. Each one rebuilds the sport a different way, then simulates it with real Elo ratings from the end of the 2026 season.</p>
+    <div class="actions"><button class="btn" data-ract="roll">Random season</button><span class="small muted">Picks a scenario at random, shuffles its settings and plays a new season.</span></div>
     <div class="scen">${SCENARIOS.map(s => `
       <article class="card ${s.live ? "live" : ""}">
         <div>${s.live ? `<span class="chip">Live</span>` : `<span class="chip soon">Coming soon</span>`} <span class="chip">${esc(s.tag)}</span></div>
@@ -5787,6 +5790,61 @@ document.addEventListener("click", e => {
   if (act === "reset") { jstate.cfg = jNorm({}); jApply(false); }
 });
 document.addEventListener("change", e => { if (e.target.id === "jTeamPick" && jstate) { jstate.team = e.target.value; jTeamView(); } });
+// ====================== Random season: any scenario, shuffled settings, a fresh season ======================
+// Picks a live scenario at random, shuffles its settings (where it has simple ones), plays a new season with a random seed and
+// opens the page that shows that season. The visitor's own saved settings for that scenario are put back afterward.
+const RND = [
+  { id: "independent", tab: "season", sim: "act" },
+  { id: "mega", tab: "season", sim: "mact" }, { id: "super", tab: "season", sim: "mact" }, { id: "eighty", tab: "season", sim: "mact" },
+  { id: "nfl", tab: "season", sim: "nact" }, { id: "nfl32", tab: "season", sim: "nact" },
+  { id: "g6", tab: "bracket", sim: "gact", key: () => GKEY, def: () => GDEF, reset: () => { gstate = null; }, opts: { field: [8, 12, 16], pow: [0, 1, 2], byes: ["champs", "top"], fin: ["neutral", "campus"], champ: ["own", "cfp", "bowl"], ccg: ["on", "off"] } },
+  { id: "prorel", tab: "tables", sim: "lact" }, { id: "pyramid", tab: "tables", sim: "lact" },
+  { id: "big5", tab: "leagues", sim: "bact", key: () => BKEY, def: () => BDEF, reset: () => { bstate = null; }, opts: { divs: [2, 3], games: [7, 14], move: [1, 2], legs: [1, 2], seasons: [5], pull: ["mix", "level", "program"], field: ["rating", "fans"] } },
+  { id: "worldcup", tab: "worldcup", sim: "wact", key: () => WKEY, def: () => WDEF, reset: () => { wstate = null; }, opts: { cups: [1], slots: ["strength", "fixed"], friendlies: ["on", "off"], size: [48, 32, 16] } },
+  { id: "swiss", tab: "playoff", sim: "zact", key: () => ZKEY, def: () => ZDEF, reset: () => { zstate = null; }, opts: { field: ["all", "power"], rounds: [9, 12], playoff: [12, 16, 24], pairing: ["dutch", "travel"], seasons: [1] } },
+  { id: "pro", tab: "payroll", sim: "qact", key: () => QKEY, def: () => QDEF, reset: () => { qstate = null; }, opts: { cap: ["hard", "soft", "none"], field: ["power", "all"], entry: ["draft", "open"], seasons: [5] } },
+  { id: "farm", tab: "nfl", sim: "kact", key: () => KKEY, def: () => KDEF, reset: () => { kstate = null; }, opts: { levels: [2, 3], seasons: [5], injuries: ["light", "normal", "heavy"] } },
+  { id: "clubcup", tab: "tournament", sim: "xact", key: () => XKEY, def: () => XDEF, reset: () => { xstate = null; }, opts: { freq: [1, 4], divs: [2, 3], editions: [1], size: [16, 32] } },
+  { id: "money", tab: "tables", sim: "yact", key: () => YKEY, def: () => YDEF, reset: () => { ystate = null; }, opts: { levels: [4, 6, 8], rules: ["psr", "cap", "none"], para: ["on", "off"], seasons: [10], field: ["fans", "rating"] } },
+  { id: "markets", tab: "standings", sim: "vact", key: () => VKEY, def: () => VDEF, reset: () => { vstate = null; }, opts: { radius: [100, 200], parity: ["draft", "none"], seasons: [10] } },
+  { id: "states", tab: "season", sim: "jact", key: () => JKEY, def: () => JDEF, reset: () => { jstate = null; }, opts: { field: ["all", "power"], merge: ["best", "avg"], rounds: [9, 11], playoff: [8, 12], seasons: [5] } }
+];
+let rCur = null;
+function rRoll(only) {
+  const live = RND.filter(r => SCENARIOS.some(s => s.id === r.id && s.live));
+  const pool = only ? live.filter(r => r.id === only) : live.filter(r => !rCur || r.id !== rCur.id);
+  const S = pool[Math.floor(Math.random() * pool.length)];
+  if (!S) return;
+  let back = null, shuffled = 0;
+  if (S.opts) {
+    const cfg = JSON.parse(JSON.stringify(S.def()));
+    Object.entries(S.opts).forEach(([k, L]) => { cfg[k] = L[Math.floor(Math.random() * L.length)]; if (L.length > 1) shuffled++; });
+    try { back = localStorage.getItem(S.key()); localStorage.setItem(S.key(), JSON.stringify(cfg)); } catch (e) { /* private window */ }
+    S.reset();
+  }
+  rCur = S;
+  const h = `#${S.id}/${S.tab}`;
+  if (location.hash !== h) history.pushState(null, "", h);   // no hashchange: render once, right here
+  try { route(); }
+  finally { if (S.opts) try { back == null ? localStorage.removeItem(S.key()) : localStorage.setItem(S.key(), back); } catch (e) { /* private window */ } }
+  const b = document.querySelector(`[data-${S.sim}="sim"]`); if (b) b.click();
+  rBar(SCENARIOS.find(s => s.id === S.id).title, shuffled);
+}
+function rBar(title, shuffled) {
+  let el = document.getElementById("rbar");
+  if (!el) { el = document.createElement("div"); el.id = "rbar"; document.body.appendChild(el); }
+  el.hidden = false;
+  el.innerHTML = `<span><b>Random season:</b> ${esc(title)}${shuffled ? `, ${shuffled} settings shuffled` : ", your settings"}.</span>
+    <button class="btn" data-ract="again">Roll again</button><button class="btn ghost" data-ract="same">Same scenario</button><button class="linkbtn" data-ract="close" aria-label="Close">Close</button>`;
+}
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-ract]"); if (!t) return;
+  const a = t.dataset.ract;
+  if (a === "roll" || a === "again") rRoll();
+  if (a === "same" && rCur) rRoll(rCur.id);
+  if (a === "close") { const el = document.getElementById("rbar"); if (el) el.hidden = true; }
+});
+window.addEventListener("hashchange", () => { const el = document.getElementById("rbar"); if (!el || el.hidden || !rCur) return; if (location.hash.replace(/^#/, "").split("/")[0] !== rCur.id) el.hidden = true; });
 function route() {
   const [page, tab] = location.hash.replace(/^#/, "").split("/");
   if (page === "independent") viewIndependent(TABS.some(t => t[0] === tab) ? tab : "overview");
@@ -5803,6 +5861,7 @@ function route() {
   else if (page === "markets") viewMarkets(VTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (page === "states") viewStates(JTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (MSCN[page]) { mScenario(page); viewMega(MTABS.some(t => t[0] === tab) ? tab : "overview"); }
+  else if (page === "random") { setTimeout(() => rRoll(), 0); return; }
   else viewHome();
   window.scrollTo(0, 0);
 }
