@@ -330,7 +330,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;",
 const fmt = (n, d = 0) => Number(n).toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: d });
 const pct = x => x >= 0.995 ? ">99%" : x > 0 && x < 0.005 ? "<1%" : Math.round(x * 100) + "%";
 const logo = id => TEAM[id] && TEAM[id].logo !== false ? `<img src="logos/${id}.png" alt="" loading="lazy">` : "";
-const tn = id => TEAM[id] ? `<span class="team">${logo(id)}<span>${esc(TEAM[id].name)}</span></span>` : `<span class="team"><span>${esc(id)}</span></span>`;
+const tn = id => TEAM[id] ? `<span class="team">${logo(id)}<span>${esc(TEAM[id].name)}</span></span>` : `<span class="team">${typeof KAB !== "undefined" && KAB[id] ? kLogo(id) : ""}<span>${esc(id)}</span></span>`;
 const DAY = 864e5, EARLY0 = Date.UTC(2027, 7, 28);   // opening weekend (Aug 28); a 14-game season adds Aug 21 in front as Week 0
 let WEEK0 = EARLY0, NW = 14, OFF = 0, LASTWK = 13;   // Saturdays in the season, weeks added in front, last regular-season week (always Nov 27)
 const fmtDate = (t, wd) => new Date(t).toLocaleDateString("en-US", { ...(wd ? { weekday: "short" } : {}), month: "short", day: "numeric", timeZone: "UTC" });
@@ -4761,6 +4761,11 @@ const KNFL = [["Buffalo Bills", "AFC East", 42.774, -78.787, "00338d"], ["Miami 
   ["Arizona Cardinals", "NFC West", 33.528, -112.263, "97233f"], ["Los Angeles Rams", "NFC West", 33.954, -118.339, "003594"], ["San Francisco 49ers", "NFC West", 37.403, -121.970, "aa0000"], ["Seattle Seahawks", "NFC West", 47.595, -122.332, "002244"]];
 const KN = Object.fromEntries(KNFL.map(x => [x[0], { name: x[0], div: x[1], conf: x[1].slice(0, 3), lat: x[2], lon: x[3], col: x[4] }]));
 const KIDS = KNFL.map(x => x[0]);
+const KAB = { "Buffalo Bills": "BUF", "Miami Dolphins": "MIA", "New England Patriots": "NE", "New York Jets": "NYJ", "Baltimore Ravens": "BAL", "Cincinnati Bengals": "CIN", "Cleveland Browns": "CLE", "Pittsburgh Steelers": "PIT",
+  "Houston Texans": "HOU", "Indianapolis Colts": "IND", "Jacksonville Jaguars": "JAX", "Tennessee Titans": "TEN", "Denver Broncos": "DEN", "Kansas City Chiefs": "KC", "Las Vegas Raiders": "OAK", "Los Angeles Chargers": "LAC",
+  "Dallas Cowboys": "DAL", "New York Giants": "NYG", "Philadelphia Eagles": "PHI", "Washington Commanders": "WSH", "Chicago Bears": "CHI", "Detroit Lions": "DET", "Green Bay Packers": "GB", "Minnesota Vikings": "MIN",
+  "Atlanta Falcons": "ATL", "Carolina Panthers": "CAR", "New Orleans Saints": "NO", "Tampa Bay Buccaneers": "TB", "Arizona Cardinals": "ARI", "Los Angeles Rams": "LAR", "San Francisco 49ers": "SF", "Seattle Seahawks": "SEA" };
+const kLogo = (o, px) => KAB[o] ? `<img src="logos/nfl/${KAB[o]}.png" alt="" loading="lazy"${px ? ` style="width:${px}px;height:${px}px"` : ""}>` : "";
 const KLV = ["NFL", "Triple-A", "Double-A", "Single-A"], KLS = ["NFL", "AAA", "AA", "A"];
 const KMEAN = [74, 64, 58, 53];   // where each level's starters sit (overall)
 let kstate = null, KAFF = {};
@@ -4772,7 +4777,22 @@ function kNorm(c) {
   if (!["light", "normal", "heavy"].includes(c.injuries)) c.injuries = "normal";
   return c;
 }
-const kNm = o => `<span class="team"><span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:#${KN[o].col};flex:none"></span><span>${esc(o)}</span></span>`;
+const kNm = o => `<span class="team">${kLogo(o)}<span>${esc(o)}</span></span>`;
+// the NFL playoff as a bracket, built from the games played: the 1 seed's bye leaves an empty slot, and the divisional round
+// is reseeded, so each box's feeders are whichever wild-card games produced its two teams. rowT turns a club into what to show.
+function nflBracket(po, seeds, rowT = o => o, w = 215) {
+  const won = (round, t) => po.find(g => g.round === round && g.win === t);
+  const node = (g, i, order, kids) => ({ i, rows: order.map(t => ({ t: rowT(t), seed: seeds[t], sc: t === g.h ? g.hs : g.vs, win: g.win === t })), note: `${esc(g.round.replace(/^(AFC|NFC) /, ""))} · ${fmtDate(g.date)}${g.n ? " · neutral site" : ""}`, kids });
+  const bySeed = g => [g.h, g.v].sort((a, b) => seeds[a] - seeds[b]);
+  const conf = cf => {
+    const cc = po.find(g => g.round === `${cf} Championship`);
+    return node(cc, 2, bySeed(cc), bySeed(cc).map(t => { const d = won(`${cf} Divisional`, t);
+      return node(d, 1, bySeed(d), bySeed(d).map(u => { const wc = won(`${cf} Wild Card`, u); return wc ? node(wc, 0, bySeed(wc), []) : { sp: 1, i: 0 }; })); }));
+  };
+  const sb = po.find(g => g.round === "Super Bowl"), A = conf("AFC"), N = conf("NFC"), afc = KN[sb.h].conf === "AFC" ? sb.h : sb.v;
+  const order = [afc, afc === sb.h ? sb.v : sb.h];
+  return `<div class="bk">${bTree(node(sb, 3, order, [A, N]), w)}</div><p class="small muted">AFC on top, NFC below. The 1 seed in each conference has a bye; the divisional round is reseeded, so the 1 seed plays the lowest seed left.</p>`;
+}
 const kShort = o => esc(o.split(" ").slice(-1)[0]);
 const kMi = (o, t) => miles(KN[o].lat, KN[o].lon, TEAM[t].lat, TEAM[t].lon);
 // the affiliations: in rounds, each club takes the biggest program near it that's still free (fan base and prestige against miles)
@@ -4994,7 +5014,7 @@ function kNflView() {
   const divs = {}; KIDS.forEach(o => (divs[KN[o].div] = divs[KN[o].div] || []).push(o));
   const cards = Object.keys(divs).sort().map(d => `<section class="card wct"><h3>${d}</h3><div class="tw"><table><thead><tr><th>Team</th><th class="n">W-L</th><th class="n">Div</th><th class="n">PD</th><th class="n">Seed</th></tr></thead><tbody>${divs[d].sort((a, b) => N.table.indexOf(a) - N.table.indexOf(b)).map(o => `<tr class="click" data-korg="${o}"><td>${kNm(o)}</td><td class="n"><b>${st[o].w}-${st[o].l}</b></td><td class="n">${st[o].dw}-${st[o].dl}</td><td class="n">${st[o].pf - st[o].pa > 0 ? "+" : ""}${st[o].pf - st[o].pa}</td><td class="n">${N.seeds[o] || ""}</td></tr>`).join("")}</tbody></table></div></section>`).join("");
   const pg = N.po.map(g => `<tr><td class="small">${esc(g.round)}</td><td class="small nw">${fmtDate(g.date)}</td><td>${kNm(g.v)}</td><td class="n ${g.win === g.v ? "W" : ""}">${g.vs}</td><td class="small muted">${g.n ? "vs" : "@"}</td><td class="n ${g.win === g.h ? "W" : ""}">${g.hs}</td><td>${kNm(g.h)}</td></tr>`).join("");
-  $("#main").innerHTML = `${kControls()}${kYears()}<section class="card"><h2>${s.year} playoff</h2><p class="small"><span class="ncn">Super Bowl champion: ${kNm(N.champ)}</span></p><div class="tw"><table><tbody>${pg}</tbody></table></div></section>
+  $("#main").innerHTML = `${kControls()}${kYears()}<section class="card"><h2>${s.year} playoff</h2><p class="small"><span class="ncn">Super Bowl champion: ${kNm(N.champ)}</span></p>${nflBracket(N.po, N.seeds)}<details><summary class="small">Every playoff game</summary><div class="tw"><table><tbody>${pg}</tbody></table></div></details></section>
     <h2>${s.year} standings</h2><div class="ncs">${cards}</div>`;
 }
 function kFarmView() {
@@ -5541,7 +5561,7 @@ const vControls = () => `<div class="actions"><button class="btn" data-vact="sim
   <label class="small muted">Seed <input id="vSeed" type="number" value="${vstate.run.seed}" style="width:110px"></label><button class="btn ghost" data-vact="seed">Replay seed</button></div>`;
 const vYears = () => bPills("vyr", vstate.run.seasons.map(s => String(s.year)), vstate.yr);
 const vT = o => vstate.run.M.m[o].t;
-const vNm = o => `<span class="ncn">${tn(vT(o))}<span class="small muted" style="white-space:nowrap">${esc(KN[o].name.replace(/ [^ ]+$/, ""))}</span></span>`;
+const vNm = o => `<span class="ncn">${tn(vT(o))}<span class="small muted" style="white-space:nowrap;display:inline-flex;align-items:center;gap:4px">${kLogo(o, 16)}${esc(KN[o].name.replace(/ [^ ]+$/, ""))}</span></span>`;
 const vNmS = o => esc(TEAM[vT(o)].name);
 function vOverview() {
   const c = vstate.cfg, run = vstate.run;
@@ -5584,7 +5604,7 @@ function vStandView() {
   const run = vstate.run, s = run.seasons[vstate.yr], st = s.st, divs = {}; KIDS.forEach(o => (divs[KN[o].div] = divs[KN[o].div] || []).push(o));
   const cards = Object.keys(divs).sort().map(d => `<section class="card wct"><h3>${d}</h3><div class="tw"><table><thead><tr><th>Team</th><th class="n">W-L</th><th class="n">Div</th><th class="n">PD</th><th class="n">Seed</th></tr></thead><tbody>${divs[d].slice().sort((a, b) => s.table.indexOf(a) - s.table.indexOf(b)).map(o => `<tr class="click" data-vteam="${o}"><td>${vNm(o)}</td><td class="n"><b>${st[o].w}-${st[o].l}</b></td><td class="n">${st[o].dw}-${st[o].dl}</td><td class="n">${st[o].pf - st[o].pa > 0 ? "+" : ""}${st[o].pf - st[o].pa}</td><td class="n">${s.seeds[o] || ""}</td></tr>`).join("")}</tbody></table></div></section>`).join("");
   const pg = s.po.map(g => `<tr><td class="small">${esc(g.round)}</td><td class="small nw">${fmtDate(g.date)}</td><td>${vNm(g.v)}</td><td class="n ${g.win === g.v ? "W" : ""}">${g.vs}</td><td class="small muted">${g.n ? "vs" : "@"}</td><td class="n ${g.win === g.h ? "W" : ""}">${g.hs}</td><td>${vNm(g.h)}</td></tr>`).join("");
-  $("#main").innerHTML = `${vControls()}${vYears()}<section class="card"><h2>${s.year} playoff</h2><p class="small"><span class="ncn">Super Bowl champion: ${vNm(s.champ)}</span></p><div class="tw"><table><tbody>${pg}</tbody></table></div></section>
+  $("#main").innerHTML = `${vControls()}${vYears()}<section class="card"><h2>${s.year} playoff</h2><p class="small"><span class="ncn">Super Bowl champion: ${vNm(s.champ)}</span></p>${nflBracket(s.po, s.seeds, vT)}<details><summary class="small">Every playoff game</summary><div class="tw"><table><tbody>${pg}</tbody></table></div></details></section>
     <h2>${s.year} standings</h2><div class="ncs">${cards}</div>`;
 }
 function vTeamView() {
