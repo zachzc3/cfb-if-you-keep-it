@@ -302,6 +302,7 @@ input[type=range] { width: 100%; accent-color: var(--turf); }
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
+<script defer src="/projects.js" data-project="Ik"></script>
 </head>
 <body>
 <header class="board">
@@ -316,6 +317,7 @@ input[type=range] { width: 100%; accent-color: var(--turf); }
 </header>
 <nav class="rail" id="rail" hidden><div class="wrap">
   <a class="back" href="#home" aria-label="Back to all scenarios"><span aria-hidden="true">&larr;</span><span class="lbl">All scenarios</span></a>
+  <button class="linkbtn" style="white-space:nowrap" id="shareSeason">Share results</button>
   <div class="tabs" role="tablist" id="tabs"></div>
 </div></nav>
 <main class="wrap" id="main"></main>
@@ -5875,6 +5877,15 @@ document.addEventListener("click", e => {
   if (a === "close") { const el = document.getElementById("rbar"); if (el) el.hidden = true; }
 });
 window.addEventListener("hashchange", () => { const el = document.getElementById("rbar"); if (!el || el.hidden || !rCur) return; if (location.hash.replace(/^#/, "").split("/")[0] !== rCur.id) el.hidden = true; });
+$("#shareSeason").onclick = () => {
+  const lines = $("#main").innerText.split("\n").map(s=>s.trim()).filter(Boolean);
+  const i = lines.findIndex(s=>/champion|won the title|wins the|winner/i.test(s));
+  const champ = $("#main .champline, #main .ncn");
+  const excerpt = champ && /champion/i.test(champ.innerText)
+    ? champ.innerText.replace(/\s+/g," ")
+    : lines.slice(Math.max(0,i), Math.max(0,i)+5).join(" · ").slice(0,360);
+  window.shareProject("Alternate CFB", $("#sub").innerText + "\n" + excerpt + "\nExplore the scenario (settings may differ):");
+};
 function route() {
   const [page, tab] = location.hash.replace(/^#/, "").split("/");
   if (page === "independent") viewIndependent(TABS.some(t => t[0] === tab) ? tab : "overview");
