@@ -1027,10 +1027,19 @@ function viewHome() {
   const daily = live[Math.floor(Date.now()/86400000)%live.length];
   $("#tally").innerHTML = `<div><b>${live.length}</b><span>Scenarios</span></div>`;
   $("#main").innerHTML = `<div class="kickoff">
-    <a href="#${daily.id}"><small>Start here · Today's pick</small>${esc(daily.title)} →</a>
-    <a href="#mega/conferences"><small>Build your own</small>Redraw the map →</a>
-    <button data-ract="roll"><small>Surprise me</small>Play a random season ↻</button>
+    <a href="history.html#conferences"><small>Rewrite History</small>Change the past →</a>
+    <a href="#mega/conferences"><small>Build Your Own</small>Redraw the map →</a>
+    <button onclick="document.getElementById('findScenario').focus()"><small>Explore Scenarios</small>Browse all ${live.length} formats ↓</button>
+    <a href="history.html?mode=commissioner#universe"><small>Commissioner Mode</small>Run a conference →</a>
+    <a href="#pcsa2032"><small>The Future of CFB</small>2032 under PCSA →</a>
+    <a href="history.html#saves"><small>My Universes</small>Resume a timeline →</a>
   </div>
+  <section class="card"><h2>Where does your history change?</h2>
+  <form class="fanrow" action="history.html#conferences" onsubmit="if(this.year.value<1887)this.action='history.html#season';else if(this.year.value>2026)this.action='history.html#universe'">
+  <label>Any year <input type="number" required name="year" min="1869" max="2032" value="1996"></label><button class="btn">Start →</button>
+  ${[1887,1936,1959,1981,1990,1996,1998,2004,2010,2014,2021,2024,2027,2032].map(y=>`<a class="btn ghost" href="${y===2032?'#pcsa2032':'history.html?year='+y+(y>2026?'#universe':'#conferences')}">${y}</a>`).join('')}
+  </form><p class="fanrow"><a href="history.html?year=1996&idea=0#conferences">Revive the Southwest Conference</a> · <a href="../cfb-cross-era-sim/#conferences">Explore actual conference history ↗</a></p></section>
+  <p class="fanrow"><a class="btn ghost" href="#${daily.id}">Today's pick · ${esc(daily.title)} →</a><button class="btn ghost" data-ract="roll">Play a random season ↻</button></p>
   <div class="filters"><input type="search" id="findScenario" aria-label="Search scenarios" placeholder="Search scenarios" value="${esc(searchText)}">
   ${["All",...new Set(Object.values(catalog).map(c=>c[0]))].map(c=>`<button data-filter="${c}" aria-pressed="${category===c}">${c}</button>`).join("")}</div>
   <p class="small muted">PCSA badges check conference moves under Section 205 · ${PC_RULES[auditSettings().pcRule].name}. Open a scenario for the assumptions and affected teams.</p>
