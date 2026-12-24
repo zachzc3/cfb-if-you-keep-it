@@ -2796,7 +2796,7 @@ async function visit(){
  if(k==='swap'){await Promise.all([ratingsP,getHist('scStatus')]);$('scStatus').textContent='';renderSchSwap()}else if(k==='titles'){await ratingsP;await loadTitles()}else if(k==='playoff'){await ratingsP;await loadPO()}else if(k==='season')await loadSeason();else if(k==='realigned')await loadRS();else if(k==='saves')showSlots();else{
  const go=$('beginRun');if(!CFD){go.disabled=true;go.textContent='Loading…'}
  await loadConf();if(CFD){go.disabled=false;go.textContent='Start new timeline'}
- if(firstVisit&&params.get('idea')==='0'){$('rlSrc').value='i0';$('rlSrc').dispatchEvent(new Event('change'))}
+ if(firstVisit&&/^\d$/.test(params.get('idea'))&&$('rlSrc').querySelector('option[value="i'+params.get('idea')+'"]')){$('rlSrc').value='i'+params.get('idea');$('rlSrc').dispatchEvent(new Event('change'))}
  if(k==='universe'){$('beginY').value=firstVisit&&requested>2026?requested:rlBY();if(firstVisit&&params.has('mode'))$('styleMode').value=params.get('mode');if(timeline)drawWorld()}
  }
  firstVisit=false;compareLink()
