@@ -259,6 +259,10 @@ td.opp .note { display: block; margin-left: 1.7em; font-size: 12px; color: var(-
 
 /* scenario setup */
 .setup { margin-bottom: 14px; }
+.setup-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 14px 0; }
+.setup-mode .seg button { min-height: 42px; padding-inline: 20px; }
+.setup-mode button:focus-visible { outline: 2px solid currentColor; outline-offset: -5px; }
+.setup-mode[data-view="default"] + .opts .advanced-only { display: none; }
 .setup .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
 .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 14px 22px; margin-top: 10px; }
 .opt > .lab { font-family: var(--data); font-weight: 700; font-size: 14px; letter-spacing: .04em; text-transform: uppercase; margin-bottom: 6px; display: block; }
@@ -903,6 +907,25 @@ function viewIndependent(tab) {
   ({ overview, season, bracket, bowls, odds, schedule, rivals, teams })[state.tab]();
 }
 
+// Switching views leaves the simulation and its controls intact.
+let setupView = "default";
+function setupMode() {
+  return `<div class="setup-mode" data-view="${setupView}">
+    <div class="seg" role="group" aria-label="Scenario settings view">
+      <button type="button" data-view-choice="default" aria-pressed="${setupView === "default"}">Default</button>
+      <button type="button" data-view-choice="advanced" aria-pressed="${setupView === "advanced"}">Advanced</button>
+    </div>
+    <span class="small muted">Advanced shows all settings. Switching views keeps your choices.</span>
+  </div>`;
+}
+document.addEventListener("click", e => {
+  const choice = e.target.closest("[data-view-choice]");
+  if (!choice) return;
+  const mode = choice.closest(".setup-mode");
+  setupView = mode.dataset.view = choice.dataset.viewChoice;
+  mode.querySelectorAll("button").forEach(button => button.setAttribute("aria-pressed", button === choice));
+});
+
 function seasonOpt() {
   const c = state.cfg, S = state.sch, seg = (name, opts, cur) => `<div class="seg" role="group">${Object.entries(opts).map(([k, l]) => `<button data-set="${name}" data-val="${k}" aria-pressed="${k === String(cur)}">${esc(l)}</button>`).join("")}</div>`;
   const nByes = NW - c.games, plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -910,29 +933,33 @@ function seasonOpt() {
     .map(t => S.np.filter(x => x.a === t && x.opp)).filter(l => l.length).slice(0, 2)
     .map(l => `${TEAM[l[0].a].name} hosts ${l.map(x => TEAM[x.opp].name).join(" and ")}`);
   return `<div class="opt"><span class="lab">Games per team</span>${seg("games", { 11: "11", 12: "12", 13: "13", 14: "14" }, c.games)}
+    <div class="advanced-only">
     <span class="lab" style="margin-top:12px">Power opponents</span>
     <label class="tog"><select data-set="power" aria-label="Power opponents">${Array.from({ length: c.games - minPower(c) + 1 }, (_, i) => minPower(c) + i).map(n => `<option value="${n}" ${n === c.power ? "selected" : ""}>${n}</option>`).join("")}</select> of ${c.games} games</label>
     <span class="lab" style="margin-top:12px">FCS games</span>${seg("fcs", { off: "Eliminated", on: "1 per team, local" }, c.fcs)}
-    <div class="hint">Each team plays ${plural(c.power, "power team")}, ${plural(S.nG, "Group of Six game")}${S.nF ? " and 1 FCS game" : c.fcs === "on" ? " and no FCS game (lower power opponents to make room)" : ", no FCS"}, with ${plural(nByes, "bye")} over ${NW} Saturdays${OFF ? " from Aug 21" : ""}. Group of Six and FCS games are at home against the closest school, in-state first${ex.length ? `: ${esc(ex.join("; "))}` : ""}.</div></div>`;
+    <div class="hint">Each team plays ${plural(c.power, "power team")}, ${plural(S.nG, "Group of Six game")}${S.nF ? " and 1 FCS game" : c.fcs === "on" ? " and no FCS game (lower power opponents to make room)" : ", no FCS"}, with ${plural(nByes, "bye")} over ${NW} Saturdays${OFF ? " from Aug 21" : ""}. Group of Six and FCS games are at home against the closest school, in-state first${ex.length ? `: ${esc(ex.join("; "))}` : ""}.</div></div></div>`;
 }
 function setupCard() {
   const c = state.cfg, seg = (name, opts, cur) => `<div class="seg" role="group">${Object.entries(opts).map(([k, l]) => `<button data-set="${name}" data-val="${k}" aria-pressed="${k === cur}">${esc(l)}</button>`).join("")}</div>`;
   const warn = state.sch.warn;
   return `<section class="card setup">
     <div class="head"><h2>Scenario setup</h2><span class="small muted">Changes rebuild the 2027 schedule and re-simulate. <button class="linkbtn" data-act="reset">Reset to defaults</button></span></div>
+    ${setupMode()}
     <div class="opts">
       ${seasonOpt()}
       <div class="opt"><span class="lab">Scheduling model</span>${seg("model", Object.fromEntries(Object.entries(MODELS).map(([k, m]) => [k, m.label])), c.model)}<div class="hint">${esc(MODELS[c.model].d)}</div>
+        <div class="advanced-only">
         <span class="lab" style="margin-top:14px">Protected rivals</span>
         <label class="tog">Up to <select data-set="maxRivals">${[0, 1, 2, 3, 4].map(n => `<option value="${n}" ${n === c.maxRivals ? "selected" : ""}>${n}</option>`).join("")}</select> per team</label>
-        <div class="hint">${state.sch.prot.length} protected pairs. <a href="#independent/rivals">Pick which rivalries are protected, or add your own</a>.</div></div>
-      <div class="opt"><span class="lab">Bowl games</span>${seg("bowls", BOWL_MODES, c.bowls)}<div class="hint">${c.bowls === "season" ? `19 bowls in Weeks ${OFF + 1}-${OFF + 2}; teams not picked play on-campus Challenge Games.` : c.bowls === "spring" ? "Bowls move to an April exhibition weekend that doesn't count. Teams open the season against nearby opponents." : "No bowls: the playoff is the only postseason. Teams open the season against nearby opponents."}</div>
+        <div class="hint">${state.sch.prot.length} protected pairs. <a href="#independent/rivals">Pick which rivalries are protected, or add your own</a>.</div></div></div>
+      <div class="opt advanced-only"><span class="lab">Bowl games</span>${seg("bowls", BOWL_MODES, c.bowls)}<div class="hint">${c.bowls === "season" ? `19 bowls in Weeks ${OFF + 1}-${OFF + 2}; teams not picked play on-campus Challenge Games.` : c.bowls === "spring" ? "Bowls move to an April exhibition weekend that doesn't count. Teams open the season against nearby opponents." : "No bowls: the playoff is the only postseason. Teams open the season against nearby opponents."}</div>
         ${c.bowls !== "off" ? `<span class="lab" style="margin-top:12px">Pick bowl teams by</span>${seg("bowlPick", BOWL_PICK, c.bowlPick)}<div class="hint">${c.bowlPick === "prestige" ? "Each bowl has a prestige tier (★★★★ to ★). The best available teams go to the top tier, by last season's ranking." : "Each bowl has two conference tie-ins (2026 conferences), like SEC #2 vs Big Ten #2. Notre Dame fills ACC spots."} Never protected rivals or 2026 opponents. <a href="#independent/bowls">See every bowl</a>.</div>` : ""}</div>
       <div class="opt"><span class="lab">Playoff field</span><div class="rng"><input type="range" min="2" max="${Math.min(64, IDS.length)}" step="1" value="${c.playoff}" data-set="playoff" aria-label="Playoff field size"><b>${c.playoff}</b></div>
         <div class="hint">${state.sch.rounds.map(r => `${r.name} ${fmtDate(r.date)}`).join(" · ")}</div>
+        <div class="advanced-only">
         <label class="tog" style="margin-top:12px"><input type="checkbox" data-set="armyNavy" ${c.armyNavy ? "checked" : ""}>Protect Army-Navy weekend</label>
-        <div class="hint">No playoff games on Saturday, Dec 11, so Army-Navy has the day to itself.</div></div>
-      <div class="opt"><span class="lab">Kickoff and special games</span><div class="checks">${SPECIALS.map(s => `<label><input type="checkbox" data-spec="${s.key}" ${c.specials[s.key] ? "checked" : ""}><span>${esc(SITE[s.site].name)}<span class="sub">${esc(s.where)}${s.d ? ", " + esc(s.d) : ""} · ${s.wk < 0 ? "Thursday kickoff" : "Week " + (s.wk + OFF)}</span></span></label>`).join("")}</div>
+        <div class="hint">No playoff games on Saturday, Dec 11, so Army-Navy has the day to itself.</div></div></div>
+      <div class="opt advanced-only"><span class="lab">Kickoff and special games</span><div class="checks">${SPECIALS.map(s => `<label><input type="checkbox" data-spec="${s.key}" ${c.specials[s.key] ? "checked" : ""}><span>${esc(SITE[s.site].name)}<span class="sub">${esc(s.where)}${s.d ? ", " + esc(s.d) : ""} · ${s.wk < 0 ? "Thursday kickoff" : "Week " + (s.wk + OFF)}</span></span></label>`).join("")}</div>
         ${c.specials.presidents ? (() => { const L = lastSeason(c), opts = cur => byRank.map(id => `<option value="${id}" ${id === cur ? "selected" : ""}>${esc(TEAM[id].name)}</option>`).join("");
           return `<div class="lastyr"><span class="lab" style="margin-top:12px">Last season (for the Presidents Cup)</span>
             <label>Champion <select data-last="champ">${opts(L.champ)}</select></label><label>Runner-up <select data-last="runner">${opts(L.runner)}</select></label><label>Beat in semifinal <select data-last="semi">${opts(L.semi)}</select></label>
@@ -1960,6 +1987,7 @@ function mSetup() {
   const c = mstate.cfg, n = c.confs.length, ss = c.confs.map(x => mStr(x.k)), K = { dv: ss.some(x => x !== "none"), pod: ss.includes("pod"), mixed: new Set(ss).size > 1, one: ss[0] };
   return `<section class="card setup">
     <div class="head"><h2>Scenario setup</h2><span class="small muted">Changes rebuild the 2027 schedule and re-simulate. <button class="linkbtn" data-mact="reset">Reset to defaults</button></span></div>
+    ${setupMode()}
     <div class="opts">
       <div class="opt">${MSC.id === "eighty" ? `<span class="lab">Start over: redraw the conferences</span><div class="seg" role="group">${[[0, "Geography first"], [10, "Balanced"], [20, "Prestige first"]].map(([w, l]) => `<button data-mact="restart" data-pw="${w}" aria-pressed="${c.pw === w}">${l}</button>`).join("")}</div>
         <div class="hint">The 68 power programs plus the 12 best Group of Six programs. The top eight by prestige (AP poll history and titles) each anchor a conference; everyone else joins the nearest one, ten to a conference, then teams swap between neighbors to even out prestige. Geography first keeps conferences tightest; Prestige first evens them out most. Drag anyone on the <a href="#${MSC.id}/conferences">Conferences</a> tab.</div>` : MSC.id === "super" ? `<span class="lab">Start over</span><div class="seg" role="group"><button data-mact="restart">Back to the 2027 lineup</button></div>
@@ -1969,10 +1997,11 @@ function mSetup() {
         <div class="hint">${c.struct === "pod" ? "Four geographic pods (quadrants). You play everyone in your pod every year." : c.struct === "div" ? "Two divisions, east and west. You play everyone in your division every year." : "One table: protected rivals every year, the rest rotate."}</div></div>
       <div class="opt"><span class="lab">Conference games</span>${mSeg("cg", Object.fromEntries([6, 7, 8, 9, 10, 11, 12, 13].filter(x => x <= c.games).map(x => [x, x])), c.cg)}
         <span class="lab" style="margin-top:12px">Games per team</span>${mSeg("games", { 12: "12", 13: "13" }, c.games)}
+        <div class="advanced-only">
         <span class="lab" style="margin-top:12px">FCS games</span>${mSeg("fcs", { off: "None", on: "1, local" }, c.fcs)}
         <span class="lab" style="margin-top:12px">Non-conference power games</span>${mSeg("ncp", { on: "Rivals and agreements", off: "None" }, c.ncp)}
-        <div class="hint">${c.ncp === "off" ? `No regular-season games against other conferences' power teams: ${c.cg} conference games${c.games > c.cg ? `, and the other ${c.games - c.cg} against Group of Six${c.fcs === "on" ? " or FCS" : ""} schools` : ", nothing else"}.` : `Non-conference rivals and challenge games, when there's room.`} Open dates go to home games against the nearest Group of Six${c.fcs === "on" ? " and FCS" : ""} schools.</div></div>
-      <div class="opt"><span class="lab">Protected rivals</span>
+        <div class="hint">${c.ncp === "off" ? `No regular-season games against other conferences' power teams: ${c.cg} conference games${c.games > c.cg ? `, and the other ${c.games - c.cg} against Group of Six${c.fcs === "on" ? " or FCS" : ""} schools` : ", nothing else"}.` : `Non-conference rivals and challenge games, when there's room.`} Open dates go to home games against the nearest Group of Six${c.fcs === "on" ? " and FCS" : ""} schools.</div></div></div>
+      <div class="opt advanced-only"><span class="lab">Protected rivals</span>
         <label class="tog">${mSelect("xr", [0, 1, 2, 3].map(x => [x, x]), c.xr, "Protected conference rivals")} per team ${K.dv ? `outside the ${K.mixed ? "division or pod" : mUnit(K.one)}` : "in the conference"}</label>
         <label class="tog" style="margin-top:6px">${mSelect("nc", [0, 1, 2].map(x => [x, x]), c.nc, "Non-conference rivals")} non-conference rival${c.nc === 1 ? "" : "s"} per team</label>
         <span class="lab" style="margin-top:10px">Guaranteed partner</span>${mSeg("ncg", { off: "Off", on: "Every team" }, c.ncg)}
@@ -1982,10 +2011,11 @@ function mSetup() {
         <div class="hint">${c.ccg === "nochamp" ? "No title games and no conference champions: standings are just standings, and every playoff spot is an at-large bid." : c.ccg === "bracket" ? (K.pod ? `All four pod winners: semifinals at the higher seed Dec 4, the final Dec 11 at a neutral site${c.semi === "seed" ? ", seeded by conference record" : ", the same pods meeting every year"}. ${c.playoff >= 24 ? "The playoff's first round moves to Dec 18." : ""}` : "Pod bracket needs 4 pods, so the top two meet.") : c.ccg === "div" ? (!K.dv ? "No divisions, so the top two meet." : K.mixed ? "Each conference's two best division or pod winners meet; conferences without them send their top two." : K.pod ? "The two best pod winners meet." : "The division winners meet.") : c.ccg === "top2" ? "The top two in the standings meet, rematch or not." : "First place is the champion."}</div></div>
       <div class="opt"><span class="lab">Playoff</span>
         <label class="tog">${mSelect("playoff", MPLAY.map(x => [x, x + " teams"]), c.playoff, "Playoff size")}</label>
+        <div class="advanced-only">
         <span class="lab" style="margin-top:12px">Bracket</span>${mSeg("pb", { open: "Open", conf: "Conference brackets" }, c.pb)}
         <div class="hint">${c.pb === "conf" ? (n === 2 ? `Each conference gets half the bracket (${Math.floor(c.playoff / 2)} teams), plays itself down to one, and the two meet for the title, like AFC vs NFC.` : n === 3 ? `Each conference gets a quarter (${Math.max(1, Math.floor(c.playoff / 4))} teams), and the fourth quarter is at-large: the best teams left from anywhere. The strongest quarter meets the weakest in the semifinals.` : n === 4 ? `Each conference gets a quarter of the bracket (${Math.max(1, Math.floor(c.playoff / 4))} teams), seeded inside it; the four winners make the semifinals.` : "Conference brackets need 2 to 4 conferences, so this plays as an open bracket.") : `Seeded 1 to ${c.playoff} across every conference.`}</div>
         ${c.ccg === "nochamp" ? `<div class="hint" style="margin-top:12px">No automatic bids: there are no conference champions.</div>` : `<span class="lab" style="margin-top:12px">Automatic bids</span>${mSeg("auto", { on: "Conference champions", off: "None" }, c.auto)}`}
-        ${c.auto === "on" && c.ccg !== "nochamp" ? `<span class="lab" style="margin-top:12px">Seeding</span>${mSeg("seeding", { straight: "By ranking", champs: "Champions first" }, c.seeding)}` : ""}</div>
+        ${c.auto === "on" && c.ccg !== "nochamp" ? `<span class="lab" style="margin-top:12px">Seeding</span>${mSeg("seeding", { straight: "By ranking", champs: "Champions first" }, c.seeding)}` : ""}</div></div>
     </div>
     ${mstate.sch.warn.length ? `<div class="warn small" style="margin-top:12px">${mstate.sch.warn.map(w => `<div>${esc(w)}</div>`).join("")}</div>` : ""}
   </section>`;
@@ -2738,6 +2768,7 @@ function nOverview() {
   const pairsTxt = S.cross.pairs.map(([a, b, x, y]) => `${esc(c.confs[a].divs[b].n)}–${esc(c.confs[x].divs[y].n)}`).join(", ");
   $("#main").innerHTML = `
   <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes rebuild the 2027 schedule and re-simulate. <button class="linkbtn" data-nact="reset">Reset to defaults</button></span></div>
+    ${setupMode()}
     <div class="opts">
       <div class="opt"><span class="lab">Teams per division</span>${nSeg("ds", nDsOpts(), c.ds)}
         <div class="hint">${(() => { const N = S.F.length, D = nDivCount(N, c.ds), sz = nSizes(N, D), lo = Math.min(...sz), hi = Math.max(...sz), cpc = nSizes(D, NV.K), even = lo === hi && cpc[0] === cpc[cpc.length - 1];
@@ -2753,10 +2784,11 @@ function nOverview() {
         <div class="hint">${c.games === 11 ? "Division, same-place and cross-division games only." : `${c.x === "partner" ? "Each team's fiercest rival it doesn't already play." : c.x === "place" ? "A team that finished in the same place in another conference." : NV.K === 2 ? "A home game against a nearby school outside the league." : "A home game against a nearby Group of Six school."}${c.games === 13 ? ` The 13th is a home game against a nearby ${NV.K === 2 ? "school outside the league" : "Group of Six school"}.` : ""}`}</div></div>
       <div class="opt"><span class="lab">Playoff teams</span>${nSeg("pp", NV.play, c.pp)}
         <div class="hint">${c.pp} per conference.</div>
+        <div class="advanced-only">
         <span class="lab" style="margin-top:10px">Seeding</span>${nSeg("seeding", { div: "Division winners first", record: "By record" }, c.seeding)}
-        <div class="hint">${c.seeding === "div" ? "Like the NFL: division winners take the top seeds, wild cards fill the rest." : "The best records in each conference, division winners or not."} ${nByes(c)}</div></div>
-      ${NV.K === 4 ? `<div class="opt"><span class="lab">National semifinals</span>${nSeg("semis", { host: "Better team hosts", neutral: "At bowls" }, c.semis)}
-        <div class="hint">Every conference round is at the higher seed's stadium, like the NFL. The national championship is at a neutral site.</div></div>` : `<div class="opt"><span class="lab">National championship</span><div class="hint">The two conference champions meet at a neutral site, like the Super Bowl. Every conference round is at the higher seed's stadium.</div></div>`}
+        <div class="hint">${c.seeding === "div" ? "Like the NFL: division winners take the top seeds, wild cards fill the rest." : "The best records in each conference, division winners or not."} ${nByes(c)}</div></div></div>
+      ${NV.K === 4 ? `<div class="opt advanced-only"><span class="lab">National semifinals</span>${nSeg("semis", { host: "Better team hosts", neutral: "At bowls" }, c.semis)}
+        <div class="hint">Every conference round is at the higher seed's stadium, like the NFL. The national championship is at a neutral site.</div></div>` : `<div class="opt advanced-only"><span class="lab">National championship</span><div class="hint">The two conference champions meet at a neutral site, like the Super Bowl. Every conference round is at the higher seed's stadium.</div></div>`}
     </div></section>
   <div class="grid2">
     <section class="card"><h2>How it works</h2>
@@ -3115,16 +3147,17 @@ function gOverview() {
   const nR = cal.rounds, dates = sim.rounds.map(r => `${r.name} ${fmtDate(r.date)}`).join(", ");
   $("#main").innerHTML = `
   <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes rebuild the 2027 schedule and re-simulate. <button class="linkbtn" data-gact="reset">Reset to defaults</button></span></div>
+    ${setupMode()}
     <div class="opts">
       <div class="opt"><span class="lab">Playoff teams</span>${gSeg("field", { 8: "8", 12: "12", 16: "16" }, c.field)}
         <div class="hint">All six conference champions get in; the best-ranked teams left fill the other ${c.field - 6} spots. ${c.field === 12 ? "Four teams get a first-round bye." : c.field === 16 ? "No byes." : "No byes; a quarterfinal start."}</div>
         ${c.field === 12 ? `<span class="lab" style="margin-top:10px">Byes</span>${gSeg("byes", { champs: "Top 4 champions", top: "Top 4 ranked" }, c.byes)}
         <div class="hint">${c.byes === "champs" ? "Like the CFP's first 12-team format: the four best conference champions get the byes." : "The four best-ranked teams get the byes, champions or not."}</div>` : ""}</div>
-      <div class="opt"><span class="lab">Games at power programs</span>${gSeg("pow", { 0: "0", 1: "1", 2: "2" }, c.pow)}
+      <div class="opt advanced-only"><span class="lab">Games at power programs</span>${gSeg("pow", { 0: "0", 1: "1", 2: "2" }, c.pow)}
         <div class="hint">Of the 12 regular-season games. Real Group of Six teams usually play one or two of these "guarantee games" on the road.</div>
         <span class="lab" style="margin-top:10px">Conference title games</span>${gSeg("ccg", { on: "On", off: "Off" }, c.ccg)}
         <div class="hint">${cal.ccg ? `The top two in each conference meet ${fmtDate(cal.ccgDate)}; the better record hosts.` : c.ccg === "on" ? "No room on the calendar with this field and the CFP option, so the top of each table is the champion." : "The top of each conference table is the champion."}</div></div>
-      <div class="opt"><span class="lab">Championship game</span>${gSeg("fin", { neutral: "Frisco", campus: "Higher seed hosts" }, c.fin)}
+      <div class="opt advanced-only"><span class="lab">Championship game</span>${gSeg("fin", { neutral: "Frisco", campus: "Higher seed hosts" }, c.fin)}
         <div class="hint">${c.fin === "neutral" ? "At Toyota Stadium in Frisco, Texas, home of the FCS title game." : "Every round, the final too, at the higher seed's stadium."} Every earlier round is on campus at the higher seed.</div></div>
       <div class="opt"><span class="lab">After the G6 title</span>${gSeg("champ", { own: "Own title", cfp: "CFP bid", bowl: "Bowl" }, c.champ)}
         <div class="hint">${c.champ === "own" ? "The Group of Six title is the end of the road." : c.champ === "cfp" ? "The champion earns the CFP's 12 seed and plays at the 5 seed Dec 18. The G6 final moves to Dec 11 to fit." : "The champion plays the CFP champion Jan 26 at a neutral site."}${c.champ !== "own" ? " The CFP field is the best power programs by 2027 preseason rating (their season isn't played here)." : ""}</div></div>
@@ -3390,6 +3423,7 @@ function lOverview() {
   const sched = LV.rr ? `Each level is ${LV.size} teams playing everyone twice, home and away: ${LV.games} games, no byes, no conferences, no playoff. The table is the season.` : `Each tier's 64 teams split into eight regional conferences of eight every season (redrawn as teams come and go): 7 conference games, then 5 against the nearest teams from other conferences in the tier, ${LV.games} in all. ${c.po === "table" ? "There's no playoff: the tier's best record is the champion." : `The top ${c.po} in the top flight then play off for the title; the table alone decides promotion and relegation.`}`;
   $("#main").innerHTML = `
   <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes replay the whole history. <button class="linkbtn" data-lact="reset">Reset to defaults</button></span></div>
+    ${setupMode()}
     <div class="opts">
       <div class="opt"><span class="lab">Up and down each year</span>${lSeg("move", LV.moves, c.move)}
         <div class="hint">The bottom ${c.move} of each level swap with the top ${c.move} of the level below, purely on the table: wins, then head-to-head, then point margin.</div></div>
@@ -3400,9 +3434,9 @@ function lOverview() {
         <div class="hint">${LV.levels * LV.size} programs. Everyone plays everyone in their level twice.</div>` : ""}
         ${LV.pos ? `<span class="lab" style="margin-top:10px">${esc(LV.names[0])} title</span>${lSeg("po", LV.pos, c.po)}
         <div class="hint">${c.po === "table" ? "The best record is the champion." : `The top ${c.po} in the table play off in December: the higher seed hosts, the final is at a neutral site. The table alone still decides who goes up and down.`}</div>` : ""}</div>
-      <div class="opt"><span class="lab">Offseason pull</span>${lSeg("pull", LPULL, c.pull)}
+      <div class="opt advanced-only"><span class="lab">Offseason pull</span>${lSeg("pull", LPULL, c.pull)}
         <div class="hint">Every offseason a team's rating moves a third of the way back toward ${c.pull === "level" ? "its level's (TV money, recruiting: a promoted team gets stronger, a relegated one weaker)" : c.pull === "program" ? "its own 2027 level (brand and fan base: blue bloods bounce back wherever they play)" : "a mix of its level's (money) and its own (brand), half each"}.</div></div>
-      <div class="opt"><span class="lab">Who starts where</span>${lSeg("field", { rating: "By rating", fans: "Fans and prestige" }, c.field)}
+      <div class="opt advanced-only"><span class="lab">Who starts where</span>${lSeg("field", { rating: "By rating", fans: "Fans and prestige" }, c.field)}
         <div class="hint">${c.field === "rating" ? "The 2027 preseason rating, top to bottom: purely on merit." : "Half fan-base size, half prestige (as in 32 Teams, NFL-Style)."} The top ${LV.size} start in the ${esc(LV.names[0])}${LV.levels * LV.size < 138 ? `; the ${138 - LV.levels * LV.size} lowest of the 138 FBS programs sit out` : ""}.</div></div>
     </div></section>
   ${lControls()}
@@ -3704,6 +3738,7 @@ function bOverview() {
   const nGames = c.games + (c.divs === 3 ? 5 : 4) + (c.legs === 2 ? 5 : 3);
   $("#main").innerHTML = `
   <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes replay the whole history. <button class="linkbtn" data-bact="reset">Reset to defaults</button></span></div>
+    ${setupMode()}
     <div class="opts">
       <div class="opt"><span class="lab">Divisions in each league</span>${bSeg("divs", { 2: "Two (80 teams)", 3: "Three (120 teams)" }, c.divs)}
         <div class="hint">Five leagues of ${c.divs} divisions of 8: the top ${40 * c.divs} programs, split by geography.${c.divs === 3 ? " The Premier clubs skip the first round of their cup." : ""}</div>
@@ -3712,11 +3747,11 @@ function bOverview() {
         <div class="hint">Between each division and the one below it, inside the same league, purely on the table.</div>
         <span class="lab" style="margin-top:10px">Seasons</span>${bSeg("seasons", { 5: "5", 10: "10", 20: "20" }, c.seasons)}
         <div class="hint">${run.seasons[0].year} to ${run.seasons[last].year}.</div></div>
-      <div class="opt"><span class="lab">Continental ties</span>${bSeg("legs", { 2: "Two legs", 1: "One game" }, c.legs)}
+      <div class="opt advanced-only"><span class="lab">Continental ties</span>${bSeg("legs", { 2: "Two legs", 1: "One game" }, c.legs)}
         <div class="hint">${c.legs === 2 ? "Quarterfinals and semifinals home and away on aggregate (the lower seed hosts first; level on aggregate, the second leg goes to overtime)." : "Quarterfinals and semifinals one game at the higher seed."} Finals are one game at a neutral site.</div>
         <span class="lab" style="margin-top:10px">Offseason pull</span>${bSeg("pull", LPULL, c.pull)}
         <div class="hint">Each offseason a rating moves a third of the way back toward ${c.pull === "level" ? "its division's (the money)" : c.pull === "program" ? "the program's own 2027 rating (the brand)" : "half its division's, half its own"}.</div></div>
-      <div class="opt"><span class="lab">Who's in</span>${bSeg("field", { rating: "By rating", fans: "Fans and prestige" }, c.field)}
+      <div class="opt advanced-only"><span class="lab">Who's in</span>${bSeg("field", { rating: "By rating", fans: "Fans and prestige" }, c.field)}
         <div class="hint">${c.field === "rating" ? "The top programs by 2027 preseason rating." : "Half fan-base size, half prestige."} Inside each league the best 8 start in the Premier.</div></div>
     </div></section>
   ${bControls()}
@@ -4095,14 +4130,15 @@ function wOverview() {
   const slotRows = feds.map((f, i) => `<tr><td>${esc(f.name)}</td><td class="n">${f.ids.length}</td>${run.cycles.map((cy, k) => { const a = cy.alloc[i], p = k ? run.cycles[k - 1].alloc[i].direct : null, ch = p == null || p === a.direct ? "" : a.direct > p ? ` <span class="W">▲${a.direct - p}</span>` : ` <span class="L">▼${p - a.direct}</span>`; return `<td class="n nw">${a.direct} + ${a.po}${ch}</td>`; }).join("")}<td class="n">${run.cycles.reduce((s, cy) => s + cy.wc.field.filter(t => wFed(t) === f.name).length, 0)}</td></tr>`).join("");
   $("#main").innerHTML = `
   <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes replay the whole history. <button class="linkbtn" data-wact="reset">Reset to defaults</button></span></div>
+    ${setupMode()}
     <div class="opts">
       <div class="opt"><span class="lab">World Cups</span>${wSeg("cups", { 1: "1", 2: "2", 3: "3", 5: "5" }, c.cups)}
         <div class="hint">Four years each: ${run.cycles.map(x => `${x.Y}-${String(x.wcY).slice(2)}`).join(", ")}.</div></div>
       <div class="opt"><span class="lab">Finals format</span>${wSeg("size", [["48", "48 teams"], ["32", "32 teams"], ["16", "16, two pools"]], c.size)}
         <div class="hint">${{ 48: "Since 2026: 12 groups of 4, then the top two and the eight best thirds in a 32-team knockout.", 32: "1998 to 2022: 8 groups of 4, then the top two in a 16-team knockout.", 16: "1974 and 1978: 4 groups of 4, then the top two into two second-round pools of 4; the pool winners play the final, the runners-up for third." }[c.size]} ${WFMT[c.size].direct} direct places and ${WFMT[c.size].po} playoff teams for the last ${WFMT[c.size].pw}.</div></div>
-      <div class="opt"><span class="lab">Places per federation</span>${wSeg("slots", { strength: "By strength", fixed: "Fixed (original plan)" }, c.slots)}
+      <div class="opt advanced-only"><span class="lab">Places per federation</span>${wSeg("slots", { strength: "By strength", fixed: "Fixed (original plan)" }, c.slots)}
         <div class="hint">${c.slots === "strength" ? `Every cycle the ${WFMT[c.size].direct} direct and ${WFMT[c.size].po} playoff places follow where the best teams are: each team counts by how likely it is to rank in the top ${c.size}, and after a World Cup a third of the weight is how far each federation's teams went.` : `The original split every cycle: Big Ten and SEC 10 + 1, ACC and Big 12 6 + 2, the American 3 + 1, and so on down to the Independents' 1${c.size < 48 ? `, scaled down to ${WFMT[c.size].direct} direct places (every federation keeps at least one)` : ""}.`}</div></div>
-      <div class="opt"><span class="lab">Friendlies</span>${wSeg("friendlies", { on: "Every open window", off: "None" }, c.friendlies)}
+      <div class="opt advanced-only"><span class="lab">Friendlies</span>${wSeg("friendlies", { on: "Every open window", off: "None" }, c.friendlies)}
         <div class="hint">${c.friendlies === "on" ? "Any team without a game on a matchday plays a friendly against a similar-rated team, preferably from another federation. Friendlies move the world ranking." : "Only competitive games: qualifying, the playoff and the World Cup."}</div></div>
     </div></section>
   ${wControls()}
@@ -4332,6 +4368,7 @@ function zOverview() {
   const s0 = run.seasons[0], gap = s => { let t = 0, k = 0; s.rounds.slice(1).forEach(R2 => R2.forEach(g => { t += Math.abs(s.start[g.h] - s.start[g.v]); k++; })); return Math.round(t / k); };
   $("#main").innerHTML = `
   <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes replay the whole history. <button class="linkbtn" data-zact="reset">Reset to defaults</button></span></div>
+    ${setupMode()}
     <div class="opts">
       <div class="opt"><span class="lab">Field</span>${zSeg("field", [["all", "All 138 FBS"], ["power", "68 power programs"]], c.field)}
         <div class="hint">One table, no conferences.</div></div>
@@ -4339,7 +4376,7 @@ function zOverview() {
         <div class="hint">Every Saturday from ${fmtDate(run.seasons[0].rounds[0][0].date)} to the Saturday after Thanksgiving, no off weeks.</div></div>
       <div class="opt"><span class="lab">Playoff</span>${zSeg("playoff", [["24", "24"], ["16", "16"], ["12", "12"]], c.playoff)}
         <div class="hint">${byes ? `The top ${byes} wait a round.` : "No byes."} Campus games until the quarterfinals, then the bowls.</div></div>
-      <div class="opt"><span class="lab">Pairing inside a record group</span>${zSeg("pairing", [["dutch", "Top half vs bottom half"], ["travel", "Closest team"]], c.pairing)}
+      <div class="opt advanced-only"><span class="lab">Pairing inside a record group</span>${zSeg("pairing", [["dutch", "Top half vs bottom half"], ["travel", "Closest team"]], c.pairing)}
         <div class="hint">${c.pairing === "dutch" ? "The Dutch system from chess: the best 3-0 team plays the middle of the 3-0 group, so the giants don't meet until late." : "Teams with the same record play the nearest one they haven't played: cheaper travel and more regional games."}</div></div>
       <div class="opt"><span class="lab">Seasons</span>${zSeg("seasons", [["1", "1"], ["5", "5"], ["10", "10"]], c.seasons)}
         <div class="hint">Ratings carry over, a third of the way back to each program's level every offseason.</div></div>
@@ -4651,10 +4688,11 @@ function qOverview() {
   const avgRank = (run.seasons.reduce((a, s) => a + qPayRank(s, s.res.champ), 0) / run.seasons.length).toFixed(1);
   $("#main").innerHTML = `
   <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes replay the whole history. <button class="linkbtn" data-qact="reset">Reset to defaults</button></span></div>
+    ${setupMode()}
     <div class="opts">
       <div class="opt"><span class="lab">Salary cap</span>${qSeg("cap", [["hard", "Hard cap"], ["soft", "Soft cap + tax"], ["none", "No cap"]], c.cap)}
         <div class="hint">${{ hard: `Like the NFL: every team spends up to ${q$(QCAP)} (salary plus dead money), no exceptions. Over it, a team has to cut players.`, soft: `Like MLB: ${q$(QCAP)} is the line, but teams can go over and pay a ${QTAX}x luxury tax on every dollar above it. Budgets run from ${q$(QCAP * 0.8)} to ${q$(QCAP * 1.8)} with the fan base.`, none: `Like European soccer: each team spends what its fan base brings in, from about ${q$(QCAP * 0.4)} up to ${q$(QCAP * 2.4)}. The big brands can buy whoever they want.` }[c.cap]}</div></div>
-      <div class="opt"><span class="lab">Rookies</span>${qSeg("entry", [["draft", "Draft"], ["open", "Open market"]], c.entry)}
+      <div class="opt advanced-only"><span class="lab">Rookies</span>${qSeg("entry", [["draft", "Draft"], ["open", "Open market"]], c.entry)}
         <div class="hint">${c.entry === "draft" ? "Each year's 18-year-olds go in an 4-round draft, worst record first, on rookie-scale deals (4 years, fully guaranteed). The undrafted become free agents." : "No draft: 18-year-olds sign wherever they like, like recruiting, and they care more about winning, home and the brand than veterans do."}</div></div>
       <div class="opt"><span class="lab">Field</span>${qSeg("field", [["power", "68 power programs"], ["all", "All 138 FBS"]], c.field)}
         <div class="hint">One league. The schedule is the Swiss system: 12 rounds paired by record, then a 12-team playoff.</div></div>
@@ -4993,10 +5031,11 @@ function kOverview() {
   const sbs = {}; run.seasons.forEach(s => sbs[s.nfl.champ] = (sbs[s.nfl.champ] || 0) + 1);
   $("#main").innerHTML = `
   <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes replay the whole history. <button class="linkbtn" data-kact="reset">Reset to defaults</button></span></div>
+    ${setupMode()}
     <div class="opts">
       <div class="opt"><span class="lab">Affiliates per club</span>${kSeg("levels", [["3", "3: AAA, AA, A"], ["2", "2: AAA, AA"]], c.levels)}
         <div class="hint">${32 * c.levels} of the 138 programs become farm teams; the rest stay out.</div></div>
-      <div class="opt"><span class="lab">Injuries</span>${kSeg("injuries", [["light", "Light"], ["normal", "Normal"], ["heavy", "Heavy"]], c.injuries)}
+      <div class="opt advanced-only"><span class="lab">Injuries</span>${kSeg("injuries", [["light", "Light"], ["normal", "Normal"], ["heavy", "Heavy"]], c.injuries)}
         <div class="hint">How often players get hurt. Every injury that leaves a hole sets off a call-up chain.</div></div>
       <div class="opt"><span class="lab">Seasons</span>${kSeg("seasons", [["5", "5"], ["10", "10"]], c.seasons)}
         <div class="hint">Prospects age and develop; the ones who make it debut in the NFL.</div></div>
@@ -5210,12 +5249,13 @@ function xOverview() {
   const byReg = {}; run.eds.forEach(e => { const r = xReg(e, e.champ); byReg[r] = (byReg[r] || 0) + 1; });
   $("#main").innerHTML = `
   <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes replay the whole history. <button class="linkbtn" data-xact="reset">Reset to defaults</button></span></div>
+    ${setupMode()}
     <div class="opts">
       <div class="opt"><span class="lab">How often</span>${xSeg("freq", [["4", "Every four years"], ["1", "Every summer"]], c.freq)}
         <div class="hint">${c.freq === 4 ? "Like FIFA's: four Big Five seasons decide each field." : "One season decides each field, so the league and cup winners are in too."}</div></div>
       <div class="opt"><span class="lab">Field</span>${xSeg("size", [["32", "32 clubs"], ["16", "16 clubs"]], c.size)}
         <div class="hint">${c.size === 32 ? "8 groups of 4, then a round of 16." : "4 groups of 4, then quarterfinals."}</div></div>
-      <div class="opt"><span class="lab">Big Five</span>${xSeg("divs", [["2", "2 divisions (80)"], ["3", "3 divisions (120)"]], c.divs)}
+      <div class="opt advanced-only"><span class="lab">Big Five</span>${xSeg("divs", [["2", "2 divisions (80)"], ["3", "3 divisions (120)"]], c.divs)}
         <div class="hint">The leagues the clubs come from; the Big Five scenario has the details.</div></div>
       <div class="opt"><span class="lab">Editions</span>${xSeg("editions", [["1", "1"], ["3", "3"], ["5", "5"]], c.editions)}
         <div class="hint">${c.freq * c.editions} Big Five seasons.</div></div>
@@ -5410,10 +5450,11 @@ function yOverview() {
   const ded = run.events.filter(e => e.d).reduce((a, e) => a + e.d, 0);
   $("#main").innerHTML = `
   <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes replay the whole history. <button class="linkbtn" data-yact="reset">Reset to defaults</button></span></div>
+    ${setupMode()}
     <div class="opts">
       <div class="opt"><span class="lab">Spending rules</span>${ySeg("rules", [["psr", "Profit and sustainability"], ["cap", "Salary cap"], ["none", "None"]], c.rules)}
         <div class="hint">${{ psr: "Like the Premier League: a club may lose a little each year (more if its owner covers it). Lose too much over three years and it's docked 3 to 12 points.", cap: "Like League Two: wages can't pass 60% of revenue (plus half of what the owner puts in). Only reckless owners break it, for 3 points.", none: "Spend what you like. The only limit is the creditors: owe more than a year's revenue and the club goes into administration." }[c.rules]}</div></div>
-      <div class="opt"><span class="lab">Parachute payments</span>${ySeg("para", [["on", "On"], ["off", "Off"]], c.para)}
+      <div class="opt advanced-only"><span class="lab">Parachute payments</span>${ySeg("para", [["on", "On"], ["off", "Off"]], c.para)}
         <div class="hint">${c.para === "on" ? "A relegated club gets 55% of the TV money it lost the next season and 35% the season after." : "Relegated clubs lose their TV money at once."}</div></div>
       <div class="opt"><span class="lab">Levels</span>${ySeg("levels", [["4", "4"], ["6", "6"], ["8", "8"]], c.levels)}
         <div class="hint">${c.levels * 8} programs, ${c.field === "fans" ? "the biggest fan bases" : "the highest rated"} first.</div></div>
@@ -5583,10 +5624,11 @@ function vOverview() {
   const bigGone = run.M.gone.slice().sort((a, b) => nFanV(b) - nFanV(a)).slice(0, 12);
   $("#main").innerHTML = `
   <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes replay the whole history. <button class="linkbtn" data-vact="reset">Reset to defaults</button></span></div>
+    ${setupMode()}
     <div class="opts">
       <div class="opt"><span class="lab">Market reach</span>${vSeg("radius", [["100", "Local (100 miles)"], ["200", "Regional (200 miles)"]], c.radius)}
         <div class="hint">${c.radius === 100 ? "The program has to be in the metro area: LSU for New Orleans, Notre Dame for Chicago, Georgia for Atlanta. Alabama is gone." : "Big brands can claim a city a few hours away: Alabama takes Atlanta, Ohio State Cincinnati, Texas Houston."}</div></div>
-      <div class="opt"><span class="lab">Parity</span>${vSeg("parity", [["draft", "NFL draft"], ["none", "None"]], c.parity)}
+      <div class="opt advanced-only"><span class="lab">Parity</span>${vSeg("parity", [["draft", "NFL draft"], ["none", "None"]], c.parity)}
         <div class="hint">${c.parity === "draft" ? "The worst record picks first: bad teams get the most help the next year." : "No draft: the big brands stay big."}</div></div>
       <div class="opt"><span class="lab">Seasons</span>${vSeg("seasons", [["10", "10"], ["20", "20"]], c.seasons)}
         <div class="hint">From 2027.</div></div>
@@ -5756,10 +5798,11 @@ function jOverview() {
   const top = run.teams.slice(0, 8);
   $("#main").innerHTML = `
   <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes replay the whole history. <button class="linkbtn" data-jact="reset">Reset to defaults</button></span></div>
+    ${setupMode()}
     <div class="opts">
       <div class="opt"><span class="lab">Programs</span>${jSeg("field", [["all", "All FBS"], ["power", "Power conferences only"]], c.field)}
         <div class="hint">${c.field === "all" ? "Every FBS program joins its state's team, Group of Six included." : "Only power-conference programs: some states have nobody and drop out."}</div></div>
-      <div class="opt"><span class="lab">How rosters merge</span>${jSeg("merge", [["best", "Best players start"], ["avg", "Everyone plays"]], c.merge)}
+      <div class="opt advanced-only"><span class="lab">How rosters merge</span>${jSeg("merge", [["best", "Best players start"], ["avg", "Everyone plays"]], c.merge)}
         <div class="hint">${c.merge === "best" ? "The best players from every program win the jobs: depth makes a state stronger, never weaker." : "Every program gets equal snaps: the team is the average of its programs, so lots of small schools drag a state down."}</div></div>
       <div class="opt"><span class="lab">Season</span>${jSeg("rounds", [["11", "11 games"], ["9", "9 games"]], c.rounds)}
         <div class="hint">Paired by record each week (Swiss), no repeats.</div></div>
