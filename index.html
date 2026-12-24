@@ -400,6 +400,15 @@ summary {cursor:pointer;color:var(--turf);font-weight:600}
 .pcSummary td,.pcSummary th {white-space:normal;overflow-wrap:anywhere;padding:8px 4px}
 .pcSummary th:first-child {width:28%}
 #pcSeed {width:120px;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:6px}
+.pcVerdict {display:inline-block;border-radius:6px;font-size:14px;font-weight:600;padding:4px 9px;background:var(--turf-soft);color:var(--turf)}
+.pcVerdict.fail {color:var(--loss);background:var(--pylon-soft)}
+.pcVerdict.review {background:var(--bg);color:var(--ink);border:1px solid var(--line)}
+.auditPreview small {color:var(--muted)}
+.auditPanel {margin:0 0 14px;overflow-wrap:anywhere}
+.auditPanel summary {padding:6px 0}
+.auditPanel .card {margin-top:6px}
+.auditPanel h3:first-child {margin-top:0}
+.auditPanel li {margin-bottom:6px}
 </style>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231d7a3e'/><text x='16' y='22.5' font-family='Arial,sans-serif' font-size='18' font-weight='800' text-anchor='middle' fill='%23fff'>Ik</text></svg>">
 <meta property="og:type" content="website">
@@ -1024,6 +1033,7 @@ function viewHome() {
   </div>
   <div class="filters"><input type="search" id="findScenario" aria-label="Search scenarios" placeholder="Search scenarios" value="${esc(searchText)}">
   ${["All",...new Set(Object.values(catalog).map(c=>c[0]))].map(c=>`<button data-filter="${c}" aria-pressed="${category===c}">${c}</button>`).join("")}</div>
+  <p class="small muted">PCSA badges check conference moves under Section 205 · ${PC_RULES[auditSettings().pcRule].name}. Open a scenario for the assumptions and affected teams.</p>
   <div class="scen"></div>
   <details class="card method"><summary>How are games simulated?</summary>
   <p>Elo measures team strength. In the single-season formats, a higher rating improves a team's chances. The model turns the rating gap and home advantage into a projected margin, then adds random variation so underdogs can win. Results update ratings as the season unfolds.</p>
@@ -1043,7 +1053,7 @@ function drawCards(){
     if(fav && pool.some(t=>t.id===fan.team) && !featured.includes(fav)) featured[0]=fav;
     return `<article class="card"><div class="badges"><span class="chip">${s.live?esc(s.tag):"Coming soon"}</span>
       ${s.live?`<span class="marks" aria-hidden="true">${featured.map(t=>logo(t.id)).join("")}</span>`:""}</div>
-      <h2>${esc(s.title)}</h2><p>${desc}</p>
+      <h2>${esc(s.title)}</h2>${auditCard(s.id)}<p>${desc}</p>
       <details><summary>Format details</summary><p class="small">${esc(s.d)}</p></details>
       ${s.live?`<a class="btn go" href="#${s.id}" aria-label="Open ${esc(s.title)}">${group==="Build your own"?"Customize":"Explore"} →</a>`:""}</article>`;
   }).join("")||'<p role="status">No matches. Try another category or search.</p>';
@@ -1598,11 +1608,15 @@ function pcCheck(c,id,k,existing=false,groups=null,year=2032){
   const rule=PC_RULES[c.pcRule], i=c.confs.findIndex(x=>x.k===k);
   const original=year===2032?pcOrigin(id):c.confs.findIndex(x=>x.k===c.of[id]);
   const size=(groups?groups[i].ids.length:mstate.sch.mem[k].length)+(existing?0:1);
-  const covered=c.revenue[i]>rule.threshold;
+
   if(!existing && c.of[id]===k)return [false,"Already in this conference."];
+  return pcAcquisition(rule,c.revenue,i,original,size);
+}
+function pcAcquisition(rule,revenue,i,original,size){
+  const covered=revenue[i]>rule.threshold;
   if(original===i)return [true,"Returns to its original conference."];
   if(!covered)return [true,"This league is at or below the modeled revenue threshold."];
-  if(c.revenue[original]>rule.threshold) {
+  if(revenue[original]>rule.threshold) {
     if(size>=Math.ceil(.75*(BASE.length+G6IDS.length)))return [true,"Meets the 75% FBS threshold."];
     return [false,pcNames[original]+" also exceeds $"+rule.threshold+"M. A covered acquisition would require at least 75% of FBS."];
   }
@@ -1704,13 +1718,13 @@ function mScenario(id) { if (MSC.id !== id) { if (mstate) mSave(mstate.cfg); MSC
 const MDEF = () => ({ v: 1, out: [], add: [], struct: "pod", cg: 9, games: 12, xr: 1, nc: 1, riv: {}, custom: [], ccg: "div", semi: "seed", ncp: "on", playoff: 12, pb: "open", auto: "on", seeding: "straight", fcs: "off", ...MSC.def });
 
 // Start from the 2026 conferences: the biggest ones stay together and absorb the rest, nearest first, as evenly as possible.
-function megaPreset(n) {
+function megaPreset(n,field=MF) {
   const seeds = ["Big Ten", "SEC", "ACC", "Big 12"].slice(0, n), confs = seeds.map((nm, i) => ({ k: "c" + (i + 1), n: nm })), of = {};
-  MF.forEach(t => { const i = seeds.indexOf(TEAM[t].conf); if (i >= 0) of[t] = confs[i].k; });
-  if (n === 4 && MFS.has(idOf("Notre Dame"))) of[idOf("Notre Dame")] = "c3";   // Notre Dame finally joins the ACC in football
+  field.forEach(t => { const i = seeds.indexOf(TEAM[t].conf); if (i >= 0) of[t] = confs[i].k; });
+  if (n === 4 && field.includes(idOf("Notre Dame"))) of[idOf("Notre Dame")] = "c3";   // Notre Dame finally joins the ACC in football
   const cnt = {}, cap = {}, cen = {};
-  confs.forEach((c, i) => { const m = MF.filter(t => of[t] === c.k); cnt[c.k] = m.length; cen[c.k] = mCen(m); cap[c.k] = Math.floor(MF.length / n) + (i < MF.length % n ? 1 : 0); });
-  const rest = MF.filter(t => !of[t]);
+  confs.forEach((c, i) => { const m = field.filter(t => of[t] === c.k); cnt[c.k] = m.length; cen[c.k] = mCen(m); cap[c.k] = Math.floor(field.length / n) + (i < field.length % n ? 1 : 0); });
+  const rest = field.filter(t => !of[t]);
   rest.flatMap(t => confs.map(c => [t, c.k, mDist(t, cen[c.k])])).sort((x, y) => x[2] - y[2])
     .forEach(([t, k]) => { if (!of[t] && cnt[k] < cap[k]) { of[t] = k; cnt[k]++; } });
   rest.forEach(t => { if (!of[t]) { const k = confs.map(c => c.k).sort((a, b) => cnt[a] - cnt[b])[0]; of[t] = k; cnt[k]++; } });
@@ -2754,7 +2768,7 @@ function mSchedule() {
 function mAddConf() {
   const c = mstate.cfg; let i = c.confs.length + 1; const used = new Set(c.confs.map(x => x.k));
   let k = "c" + i; while (used.has(k)) k = "c" + (++i);
-  c.confs.push({ k, n: `Conference ${c.confs.length + 1}` }); mApply();
+  c.confs.push({ k, pcOriginName:"new", n: `Conference ${c.confs.length + 1}` }); mApply();
 }
 function mDelConf(k) {
   const c = mstate.cfg; if (c.confs.length <= 2) return;
@@ -2820,7 +2834,7 @@ document.addEventListener("change", e => {
     const s = mStr(k), L = ((c.dn[k] = c.dn[k] || {})[s] = (c.dn[k][s] || MDIV[s].slice()).slice());
     L[i] = v || MDIV[s][i]; c.dn[k][s] = L; mApply(); return;
   }
-  if (t.dataset.mren) { const cf = mstate.cfg.confs.find(x => x.k === t.dataset.mren), v = t.value.trim().slice(0, 28); if (cf && v) cf.n = v; mApply(); return; }
+  if (t.dataset.mren) { const cf = mstate.cfg.confs.find(x => x.k === t.dataset.mren), v = t.value.trim().slice(0, 28); if (cf && v) { cf.pcOriginName ??= cf.n; cf.n = v; } mApply(); return; }
   if (t.dataset.mriv) { const k = t.dataset.mriv; mstate.cfg.riv[k] = t.checked; if (!t.checked) mstate.cfg.custom = mstate.cfg.custom.filter(r => pairKey(r.a, r.b) !== k); mApply(); return; }
   if (t.dataset.mset && t.tagName === "SELECT") { mstate.cfg[t.dataset.mset] = /^\d+$/.test(t.value) ? +t.value : t.value; mApply(); }
 });
@@ -6673,6 +6687,137 @@ function graphic(c){
   const a=document.createElement("a");a.download=c.id+"-"+c.result.seed+".png";a.href=canvas.toDataURL();a.click();
 }
 function navButtons(){return [...document.querySelectorAll("#tabs button")];}
+// Section 205 screening is advisory. It never changes a scenario or its seed.
+const auditLabels={pass:"Compliant",fail:"Noncompliant",review:"Needs review"};
+const auditFormats={
+ independent:["pass","Schools leave conferences and schedule independently. No new league or acquisition of another school’s media rights is modeled."],
+ g6:["pass","The Group of Six keeps its existing conferences. A separate playoff and CFP invitations do not transfer membership."],
+ worldcup:["pass","Federations organize qualifying and a tournament. We assume each school keeps its existing media rights arrangement."],
+ swiss:["pass","Pairing opponents by record creates no conference or modeled rights transfer."],
+ pro:["review","Player contracts and payrolls do not identify a buyer of school media rights. The simulator cannot determine whether a new association acquires those rights."],
+ farm:["review","NFL affiliations place players with programs. The agreements do not specify whether a new league takes over school media rights."],
+ markets:["review","A city franchise replaces a college program. The model does not specify whether school media rights transfer to the franchise or league."],
+ states:["review","Combining rosters by state does not establish which entity acquires each school’s assets or media rights."]
+};
+const newLeagueFormats={
+ eighty:"The eight drafted conferences",nfl:"The four NFL-style conferences",nfl32:"The two NFL-style conferences",
+ prorel:"The two-tier competition",pyramid:"The new league pyramid",big5:"The five regional leagues",
+ clubcup:"The underlying Big Five leagues",money:"The promotion and relegation system"
+};
+const auditCache=new Map();
+function auditSettings(){
+  if(isPC() && mstate)return mstate.cfg;
+  try{
+    const saved=JSON.parse(localStorage.getItem(MSCN.pcsa2032.key));
+    if(saved && PC_RULES[saved.pcRule] && Array.isArray(saved.revenue))return saved;
+  }catch{}
+  return pcPreset();
+}
+function auditPool(c){
+  if(c.kind==="mact"||c.kind==="nact")return alignment(c).flatMap(x=>x[1]);
+  return (c.result.big||c.result).pool;
+}
+function auditScenario(c,settings){
+  const {id,s}=c, rule=PC_RULES[settings.pcRule];
+  if(auditFormats[id]){
+    const [status,why]=auditFormats[id];
+    return {status,notes:[why]};
+  }
+  const covered=t=>settings.revenue[pcOrigin(t)]>rule.threshold;
+  const notes=[], conflicts=[];
+  function formation(name,ids){
+    const schools=ids.filter(covered);
+    if(schools.length) conflicts.push(name+" would acquire rights from "+schools.length+" covered programs, including "+schools.slice(0,3).map(t=>TEAM[t].name).join(", ")+". Section 205 restricts using covered assets or media rights to create a new conference or association.");
+    else notes.push(name+" would acquire no covered programs under the selected revenue assumptions.");
+  }
+  if(newLeagueFormats[id]){
+    const ids=auditPool(c);
+    formation(newLeagueFormats[id],ids);
+  }else{
+    for(const cf of s.cfg.confs){
+      const ids=s.sch.mem[cf.k]||[];
+      if(!ids.length)continue;
+      const origin=cf.pcOriginName??(id==="pcsa2032"?pcNames[Number(cf.k.slice(1))-1]:cf.n);
+      const index=pcNames.indexOf(origin);
+      if(index<0){
+        if(origin==="Pac-12")notes.push(cf.n+" is treated as an existing league below the threshold.");
+        else formation(cf.n,ids);
+        continue;
+      }
+      const moves=ids.filter(t=>pcOrigin(t)!==index), coveredMoves=moves.filter(covered);
+      const outside=moves.filter(t=>!covered(t));
+      const blocked=[];
+      for(const set of [coveredMoves,outside]){
+        if(!set.length)continue;
+        const [ok,reason]=pcAcquisition(rule,settings.revenue,index,pcOrigin(set[0]),ids.length);
+        if(!ok)blocked.push(set.map(t=>TEAM[t].name).join(", ")+". "+(set===coveredMoves?
+          "These schools come from covered leagues. The destination needs at least "+Math.ceil(.75*nAll().length)+" of "+nAll().length+" FBS members.":reason));
+      }
+      const line=cf.n+" · "+ids.length+" teams · ";
+      if(blocked.length)conflicts.push(line+blocked.join(" "));
+      else notes.push(line+(moves.length?moves.length+" additions pass the modeled tests.":"No additions."));
+    }
+  }
+  return {status:conflicts.length?"fail":"pass",notes:[...conflicts,...notes]};
+}
+function auditBadge(status){
+  return `<span class="pcVerdict ${status}">PCSA §205 · ${auditLabels[status]}</span>`;
+}
+// Build a membership-only preview without running seasons or changing active engines.
+function auditPreview(id){
+  if(auditFormats[id])return {id};
+  const league=MSCN[id]||NVS[id]||LVS[id];
+  let cfg;
+  try{cfg=JSON.parse(localStorage.getItem(league?.key||({big5:BKEY,clubcup:XKEY,money:YKEY})[id]));}catch{}
+  if(MSCN[id] && id!=="eighty"){
+    if(!cfg?.confs || !cfg.of)cfg=id==="mega"?megaPreset(3,BASE):MSCN[id].fresh();
+    const field=MF0(cfg);
+    const mem=Object.fromEntries(cfg.confs.map(cf=>[cf.k,field.filter(t=>cfg.of[t]===cf.k)]));
+    return {id,s:{cfg,sch:{mem}}};
+  }
+  let pool;
+  if(id==="eighty"||NVS[id]){
+    pool=cfg?.add && cfg.out ? MF0(cfg) : id==="nfl32"?nTop(32):field80();
+  }else{
+    const size=cfg?.size||8,levels=cfg?.levels||6;
+    const count=id==="prorel"?128:id==="pyramid"?levels*size:id==="money"?levels*8:40*(cfg?.divs||2);
+    const byFans=cfg?.field==="fans"||(!cfg && id==="money");
+    pool=nAll().sort((a,b)=>byFans?nFanV(b)-nFanV(a):TEAM[b].elo-TEAM[a].elo).slice(0,count);
+  }
+  return {id,result:{pool}};
+}
+function auditCard(id){
+  const c=auditCache.get(id)||auditPreview(id);
+  return `<div class="auditPreview">${auditBadge(auditScenario(c,auditSettings()).status)}</div>`;
+}
+function auditPanel(c){
+  const settings=auditSettings(), report=auditScenario(c,settings);
+  // Retain only the membership data needed for the home cards.
+  if(newLeagueFormats[c.id]){
+    const pool=auditPool(c);
+    auditCache.set(c.id,{id:c.id,result:{pool}});
+  }else if(MSCN[c.id]){
+    auditCache.set(c.id,{id:c.id,s:{cfg:{confs:c.s.cfg.confs},sch:{mem:c.s.sch.mem}}});
+  }
+  const rule=PC_RULES[settings.pcRule];
+  const comparison=Object.entries(PC_RULES).map(([key,r])=>{
+    const check=auditScenario(c,{...settings,pcRule:key});
+    return `<details><summary>${r.name} · ${auditLabels[check.status]}</summary>
+      <p>Over $${r.threshold}M · ${r.limit} members for outside additions</p>
+      <ul>${check.notes.map(n=>`<li>${esc(n)}</li>`).join("")}</ul></details>`;
+  }).join("");
+  return `<details class="auditPanel"><summary>${auditBadge(report.status)} <span>Why?</span></summary>
+    <div class="card"><h3>Section 205 · ${rule.name}</h3>
+    <p>Opening alignment only. This checks conference formation and media rights acquisitions. It does not assess the entire bill or later timeline offers.</p>
+    <ul>${report.notes.map(n=>`<li>${esc(n)}</li>`).join("")}</ul>
+    <h3>Compare rules</h3>${comparison}
+    <h3>Model assumptions</h3>
+    <p>We assume unchanged 2026 football affiliations throughout the applicable lookback, including five years for new leagues. New leagues acquire their members’ media rights. Transfers into existing conferences include those rights. A league above $${rule.threshold}M needs 75% of FBS for covered acquisitions. The ${rule.limit}-member limit applies to outside additions.</p>
+    <p>Hypothetical revenues · ${pcNames.map((n,i)=>n+" $"+esc(settings.revenue[i])+"M").join(" · ")}. Other conferences start below the threshold.</p>
+    <p>Change the shared rules and revenues on the <a href="#pcsa2032">2032 invitation board</a>. The 19-team variant is a house rule. <a href="https://www.congress.gov/bill/119th-congress/senate-bill/4668/text/eah">Read Section 205</a>.</p>
+    </div></details>`;
+}
+
 function refreshTools(){
   const c=currentScenario(),hub=$("#hub"),dock=$("#dock");
   hub.innerHTML=dock.innerHTML="";
@@ -6698,7 +6843,7 @@ function refreshTools(){
     ${weekly?tool("quiet",fan.quiet?"Reveal champion":"Hide champion"):""}
     ${!simulate?tool("recap","Final recap"):""}
     ${rec?tool("follow",TEAM[fav].name+(group?" · "+group[0]:"")+(fan.quiet?"":" "+recordText(rec))+" →"):fav&&simulate?'<span class="small muted">My team is outside this field</span>':""}
-  </div>${show?recap(c):""}`;
+  </div>${auditPanel(c)}${show?recap(c):""}`;
   document.querySelectorAll("#main .team").forEach(el=>el.classList.toggle("myTeam",!!fav&&!!el.querySelector('img[src="logos/'+fav+'.png"]')));
 }
 function applyPreset(c,i){
