@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rewrite History · If You Keep It</title>
+<script>/* the light or dark choice made on the home page */
+try{const t=JSON.parse(localStorage.getItem('cfb.fan.v1')).theme;if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
@@ -331,8 +333,8 @@ const DATA_V='20261223a';{const f0=window.fetch.bind(window);window.fetch=(u,o)=
 <main class="wrap" id="vSch" hidden><p id="scStatus"></p><div class="card" id="schSwapCard"></div></main><main class="wrap" id="slots" hidden></main>
 <main class="wrap" id="campaign" hidden>
 <h2>Continue from the realignment lab</h2>
-<p>Start with your lab moves and ratings. Historical baseline follows recorded membership. Butterfly effect lets leagues recruit a top outsider every three seasons. As commissioner you control one league while others recruit. Sandbox lets you move any team.</p>
-<p class="note">Each run lasts up to 30 seasons. From 2027 onward the model reuses the 2026 teams and schedule framework. Ratings adjust for wins above or below expectation. These projections are separate from the PCSA scenario.</p>
+<p>Start with your lab moves and ratings. Historical baseline follows recorded membership. Butterfly effect lets a league recruit a top team from a slightly weaker league nearby every three seasons. As commissioner you control one league while others recruit. Sandbox lets you move any team.</p>
+<p class="note">Each run lasts up to 30 seasons and saves itself in this browser. From 2027 onward the model reuses the 2026 teams and schedule framework. Ratings adjust for wins above or below expectation. These projections are separate from the PCSA scenario.</p>
 <div class="tools"><label>Start year <input id="beginY" type="number" min="1887" max="2032"></label><select id="styleMode" aria-label="Mode"><option value="baseline">Historical baseline</option><option value="butterfly">Butterfly effect</option><option value="commissioner">Commissioner mode</option><option value="sandbox">Sandbox</option></select><button id="beginRun">Start new timeline</button></div>
 <div id="worldPanel"></div></main>
 <main class="band" style="padding-top:0" id="vSeason" hidden><div class="wrap">
@@ -2713,12 +2715,19 @@ $('storeWorld').onclick=()=>{
  localStorage.keepHistory1=JSON.stringify(list);$('feedback').textContent='Saved on this device';if(current()==='saves')showSlots()}catch{$('feedback').textContent='Could not save. Check browser storage.'}
 };
 function showSlots(){
- const list=readSlots();$('slots').innerHTML='<h2>My Universes</h2><p>Snapshots on this device include lab moves, season settings and timeline results. Save current changes before restoring.</p>'+(list.map((s,i)=>'<div class="tools"><b>'+esc(s.name)+'</b> · '+s.year+' · '+new Date(s.at).toLocaleString()+'<button data-open="'+i+'">Restore</button><button data-remove="'+i+'">Delete</button></div>').join('')||'<p>No snapshots yet. Name your first universe above.</p>');
+ const list=readSlots();$('slots').innerHTML='<h2>My Universes</h2><p>Snapshots on this device include lab moves, season settings and timeline results. Save current changes before restoring.</p>'+(timeline?'<div class="tools"><b>Timeline in progress</b> · '+esc(timeline.mode)+' · '+timeline.year+' · saved automatically <a href="#universe">Continue</a></div>':'')+(list.map((s,i)=>'<div class="tools"><b>'+esc(s.name)+'</b> · '+s.year+' · '+new Date(s.at).toLocaleString()+'<button data-open="'+i+'">Restore</button><button data-remove="'+i+'">Delete</button></div>').join('')||'<p>No snapshots yet. Name your first universe above.</p>');
  $('slots').onclick=e=>{let {open,remove}=e.target.dataset;if(remove!=null&&confirm('Delete this snapshot?')){list.splice(+remove,1);localStorage.keepHistory1=JSON.stringify(list);showSlots()}
  if(open!=null&&confirm('Replace the current workspace with this snapshot?')){const s=list[open];for(let [k,v] of Object.entries({cfbconf:JSON.stringify(s.cfSt),cfbrs:JSON.stringify(s.rsSt),cfbseason:s.season,cfbpost:s.post}))if(v)localStorage.setItem(k,v);else localStorage.removeItem(k);
  sessionStorage.setItem('restoreWorld',JSON.stringify(s.timeline||null));location.replace('history.html?restore='+Date.now()+(s.timeline?'#universe':'#conferences'))}}
 }
-if(params.has('restore')){timeline=JSON.parse(sessionStorage.getItem('restoreWorld'));sessionStorage.removeItem('restoreWorld')}
+/* the timeline in progress saves itself after every change, so a refresh picks up where it left off */
+const LIVE='keepTimeline1';
+function keepTimeline(){
+ try{timeline?localStorage.setItem(LIVE,JSON.stringify(timeline)):localStorage.removeItem(LIVE)}catch{$('feedback').textContent='Could not autosave this timeline. Check browser storage.'}
+}
+const restored=sessionStorage.getItem('restoreWorld');
+if(params.has('restore')&&restored){timeline=JSON.parse(restored);sessionStorage.removeItem('restoreWorld');keepTimeline()}
+else try{const w=JSON.parse(localStorage.getItem(LIVE));if(w&&w.year&&w.elo&&w.moves&&Array.isArray(w.log))timeline=w}catch{}
 async function visit(){
  const k=current();rlStop();for(const [key,id] of Object.entries(routes))$(id).hidden=k!==key;
  document.querySelectorAll('#hub .tools a').forEach(a=>a.toggleAttribute('aria-current',a.hash==='#'+k));
@@ -2732,7 +2741,7 @@ async function visit(){
 onhashchange=visit;visit();setInterval(compareLink,600);
 $('beginRun').onclick=()=>{
  if(!$('beginY').value||!$('beginY').reportValidity()||!CFD)return;
- if(timeline&&!confirm('Start over? Save a snapshot first to keep this timeline.'))return;
+ if(timeline&&!confirm('Start over? This replaces the timeline in progress. Save a snapshot first to keep it.'))return;
  let year=+$('beginY').value;
  timeline={year,start:year,mode:$('styleMode').value,elo:{},moves:{},log:[],format:rsSt.f||''};drawWorld()
 };
@@ -2745,6 +2754,36 @@ function roster(w){
  }
  return of
 }
+/* Realignment runs uphill, one rung at a time. A league recruits a team that is playing above the league's own average,
+   from a league MOVE_UP to MOVE_MAX points weaker, whose three nearest members-to-be average within MOVE_MILES.
+   League strength is its members' real Elo over the last 15 seasons, because timeline ratings drift toward 1500 and
+   would make every league look alike. An independent's own long-run Elo, pulled two thirds to 1500, stands in for a league. */
+const MOVE_UP=50,MOVE_MAX=120,MOVE_MILES=500;
+function longRun(id,y){
+ const S=byTeam[id]?.s||{},v=[];for(let i=y-14;i<=y;i++)if(S[i])v.push(S[i].e);
+ return v.length?v.reduce((s,x)=>s+x,0)/v.length:1500
+}
+function milesApart(a,b){
+ const p=RLLOC?.[a],q=RLLOC?.[b],r=Math.PI/180;if(!p||!q)return null;
+ return 7918*Math.asin(Math.sqrt(Math.sin((q[0]-p[0])*r/2)**2+Math.cos(p[0]*r)*Math.cos(q[0]*r)*Math.sin((q[1]-p[1])*r/2)**2))
+}
+function isNear(id,members){
+ const d=[...members].map(m=>milesApart(id,m)).filter(x=>x!=null).sort((a,b)=>a-b).slice(0,3);
+ return !d.length||d.reduce((s,x)=>s+x,0)/d.length<=MOVE_MILES
+}
+function pickMove(w,of,sets){
+ const now={},tier={},own={},y=Math.min(w.year,2026);for(const id in of)own[id]=longRun(id,y);
+ for(const k in sets){const L=[...sets[k]],mean=o=>L.reduce((s,i)=>s+o[i],0)/L.length;now[k]=mean(w.elo);tier[k]=mean(own)}
+ const joins=(id,to)=>{
+ const from=of[id];
+ if(from===to||from===w.club||w.moves[id]||w.elo[id]<=now[to])return false;
+ const alone=from==='Independent',climb=tier[to]-(alone?1500+(own[id]-1500)/3:tier[from]);
+ return climb>=(alone?0:MOVE_UP)&&climb<=MOVE_MAX&&(alone||sets[from].size>4)&&isNear(id,sets[to])
+ };
+ const offers=Object.keys(sets).filter(k=>k!==w.club&&sets[k].size>=4&&sets[k].size<19)
+ .map(to=>({to,id:Object.keys(of).filter(id=>joins(id,to)).sort((a,b)=>w.elo[b]-w.elo[a])[0]})).filter(o=>o.id);
+ return offers[Math.floor(Math.random()*offers.length)]
+}
 function advance(){
  const w=timeline,of=roster(w),sets=Object.create(null),old=[rsM,rsOne,rsSim,rsSt.f];
  for(const [id,k] of Object.entries(of))if(k!=='Independent')(sets[k]??=new Set()).add(id);
@@ -2756,10 +2795,8 @@ function advance(){
  if(n)w.elo[id]+=12*((o.W[id]||0)+.5*(o.T[id]||0)-(rsM.ew[id]||0))+.08*(1500-w.elo[id])
  }
  if(['butterfly','commissioner'].includes(w.mode)&&(w.year-w.start+1)%3===0){
- const leagues=Object.keys(sets).filter(k=>sets[k].size>=4&&sets[k].size<19&&k!==w.club);
- const to=leagues[Math.floor(Math.random()*leagues.length)];
- const id=Object.keys(of).filter(i=>of[i]!==to&&of[i]!==w.club&&!w.moves[i]&&(of[i]==='Independent'||sets[of[i]].size>4)).sort((a,b)=>w.elo[b]-w.elo[a])[0];
- if(to&&id){w.moves[id]=to;result.move=bName(id)+' leaves '+of[id]+' for '+to}
+ const m=pickMove(w,of,sets);
+ if(m){w.moves[m.id]=m.to;result.move=bName(m.id)+(of[m.id]==='Independent'?' gives up independence for ':' leaves '+of[m.id]+' for ')+m.to}
  }
  w.log.unshift(result);w.year++
  }finally{[rsM,rsOne,rsSim,rsSt.f]=old}
@@ -2769,13 +2806,14 @@ function drawWorld(){
  const opts=(arr,name,sel)=>arr.map(i=>'<option value="'+esc(i)+'" '+(i===sel?'selected':'')+'>'+esc(name(i))+'</option>').join('');
  const league=k=>rlNameAt(k,Math.min(w.year,2026)),groups=keys.filter(k=>k!=='Independent');
  if(comm&&!w.club)w.club=groups[0];
+ keepTimeline();
  $('worldPanel').innerHTML='<section class="card"><h2>'+esc(w.mode)+' · '+(done?'Timeline complete':w.year+' · '+ids.length+' teams')+'</h2>'+
  (done?'':'<div class="tools"><select aria-label="Postseason" id="postType">'+opts(['',...Object.keys(RSF)],k=>RSF[k]||'Era default',w.format)+'</select><button class="primary" id="nextOne">Play season</button><button id="nextFive">Play up to 5 years</button></div>'+
  (comm||w.mode==='sandbox'?'<div class="tools">'+(comm?'<label>My conference <select id="myClub" '+(w.log.length||Object.keys(w.moves).length?'disabled':'')+'>'+opts(groups,league,w.club)+'</select></label>':'')+'<select aria-label="Team" id="recruit">'+opts(ids,i=>bName(i)+' · '+league(of[i]))+'</select>'+(comm?'':'<select aria-label="Destination" id="destination">'+opts(keys,league)+'</select>')+'<button id="transfer">'+(comm?'Invite or release':'Move team')+'</button></div>':''))+
  w.log.map(r=>'<details><summary>'+r.year+' · '+esc(r.winner)+' wins the title'+(r.move?' · '+esc(r.move):'')+'</summary><p>'+esc(r.leaders)+'</p>'+(r.year<=2026?'<a target="_blank" rel="noopener" href="../cfb-cross-era-sim/?year='+r.year+'#season">Actual season ↗</a>':'')+'</details>').join('')+'</section>'+
  '<h2>Conference membership and Elo</h2>'+keys.map(k=>'<details '+(k===w.club?'open':'')+'><summary>'+esc(league(k))+' · '+ids.filter(i=>of[i]===k).length+'</summary><p>'+ids.filter(i=>of[i]===k).map(i=>esc(bName(i))+' '+Math.round(w.elo[i])).join(' · ')+'</p></details>').join('');
  if(done)return;
- $('postType').onchange=e=>w.format=e.target.value;
+ $('postType').onchange=e=>{w.format=e.target.value;keepTimeline()};
  if($('myClub'))$('myClub').onchange=e=>{w.club=e.target.value;drawWorld()};
  if($('transfer'))$('transfer').onclick=()=>{let id=$('recruit').value;w.moves[id]=comm?(of[id]===w.club?'Independent':w.club):$('destination').value;drawWorld()};
  for(const [id,n] of [['nextOne',1],['nextFive',5]])$(id).onclick=()=>{for(let i=0;i<n&&w.log.length<30;i++)advance();drawWorld()}

@@ -6516,6 +6516,20 @@ const engines = {
 const desk=$("#desk"), fanKey="cfb.fan.v1";
 let fan={team:"",theme:"auto",saved:[],recent:[],quiet:false};
 try { Object.assign(fan,JSON.parse(localStorage.getItem(fanKey))); } catch {}
+// My team is shared with Rewrite History and the Cross-Era Simulator, which keep it under this key.
+const teamKey="cfbmy", knownTeam=id=>[...D.teams,...D.g6].some(t=>t.id===id);
+function shareTeam(){
+  try {fan.team?localStorage.setItem(teamKey,fan.team):localStorage.removeItem(teamKey);} catch {}
+}
+function loadTeam(){
+  let id=null;
+  try {id=localStorage.getItem(teamKey)||"";} catch {return;}
+  // First visit since the setting became shared: keep a team already picked here.
+  if(!fan.teamShared&&!id&&fan.team) shareTeam();
+  else if(!id||knownTeam(id)) fan.team=id;
+  fan.teamShared=true;
+}
+loadTeam();
 function persistFan(){
   try {localStorage.setItem(fanKey,JSON.stringify(fan));}
   catch {$("#storageWarning").hidden=false;}
@@ -6536,7 +6550,7 @@ $("#noSpoilers").checked=fan.quiet;
 $("#noSpoilers").onchange=e=>{fan.quiet=e.target.checked;persistFan();if(location.hash==="#pcsa2032/timeline")pcTimeline();refreshTools();};
 $("#appearance").value=fan.theme;
 $("#appearance").onchange=e=>{fan.theme=e.target.value;theme();persistFan();};
-$("#favorite").onchange=e=>{fan.team=e.target.value;persistFan();refreshTools();if($(".scen"))drawCards();};
+$("#favorite").onchange=e=>{fan.team=e.target.value;shareTeam();persistFan();refreshTools();if($(".scen"))drawCards();};
 document.addEventListener("input",e=>{if(e.target.id==="findScenario"){searchText=e.target.value;drawCards();}});
 function currentScenario(){
   const id=location.hash.slice(1).split("/")[0], r=RND.find(t=>t.id===id);
