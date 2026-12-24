@@ -380,6 +380,26 @@ summary {cursor:pointer;color:var(--turf);font-weight:600}
 .pcDecision.blocked {border-color:var(--pylon)}
 .pcBoard li {margin:8px 0}
 @media(max-width:650px){.pcLeagues{grid-template-columns:repeat(2,minmax(0,1fr))}.pcBoard .chip{white-space:normal}}
+.pcNav a {text-decoration:none}
+.pcNav [aria-current=true],#pcYears [aria-pressed=true]{background:var(--board);color:var(--board-ink)}
+.pcNav,.pcGrid,.pcForm,#pcYears {margin-bottom:14px}
+.pcGrid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
+.pcGrid section,.pcRank {overflow-wrap:anywhere}
+.pcGrid meter {width:100%;height:20px;display:block}
+.pcNumber {font:600 32px var(--data);color:var(--turf)}
+.pcGrid details {padding-block:8px;border-top:1px solid var(--line)}
+.pcGrid ul {padding-left:18px}
+.pcGrid li {margin-bottom:7px}
+.pcForm,.pcRank {display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
+.pcForm input[type=number],.pcForm select {display:block;padding:8px;border-radius:6px;background:var(--bg);border:1px solid var(--line);max-width:100%}
+.pcRank {margin-bottom:8px}
+.pcRank>div:first-child {flex:1 1 270px}
+.pcRank summary {font-size:14px}
+@media(max-width:720px){.pcGrid {grid-template-columns:minmax(0,1fr)}.pcNav a,#pcYears button{font-size:14px;padding:10px 8px}.pcRank{gap:8px}}
+.pcSummary table {width:100%;table-layout:fixed;min-width:0}
+.pcSummary td,.pcSummary th {white-space:normal;overflow-wrap:anywhere;padding:8px 4px}
+.pcSummary th:first-child {width:28%}
+#pcSeed {width:120px;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:6px}
 </style>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231d7a3e'/><text x='16' y='22.5' font-family='Arial,sans-serif' font-size='18' font-weight='800' text-anchor='middle' fill='%23fff'>Ik</text></svg>">
 <meta property="og:type" content="website">
@@ -1574,9 +1594,10 @@ function pcPreset() {
   return {v:1,confs,of,ag:[],pcRule:"agreed",revenue:[1000,1000,750,650]};
 }
 let pcPick, pcTarget="c2";
-function pcCheck(c,id,k,existing=false){
+function pcCheck(c,id,k,existing=false,groups=null,year=2032){
   const rule=PC_RULES[c.pcRule], i=c.confs.findIndex(x=>x.k===k);
-  const original=pcOrigin(id), size=mstate.sch.mem[k].length+(existing?0:1);
+  const original=year===2032?pcOrigin(id):c.confs.findIndex(x=>x.k===c.of[id]);
+  const size=(groups?groups[i].ids.length:mstate.sch.mem[k].length)+(existing?0:1);
   const covered=c.revenue[i]>rule.threshold;
   if(!existing && c.of[id]===k)return [false,"Already in this conference."];
   if(original===i)return [true,"Returns to its original conference."];
@@ -1612,7 +1633,7 @@ function pcBoard(){
   const options=(values,selected)=>values.map(([v,n])=>`<option value="${v}" ${selected===v?"selected":""}>${esc(n)}</option>`).join("");
   return `<section class="card pcBoard">
     <div class="badges"><h2>2032 invitation board</h2><a href="#pcsa2032/season" class="btn">Play season →</a></div>
-    <p>Notre Dame starts in the Big Ten. Try Clemson or Memphis to the SEC, then compare the rules before making a move.</p>
+    ${pcNav()}<p>Notre Dame starts in the Big Ten. Try Clemson or Memphis to the SEC, then compare the rules before making a move.</p>
     <div class="fanrow"><label>Rules <select id="pcRule">${options(Object.entries(PC_RULES).map(([v,x])=>[v,x.name]),c.pcRule)}</select></label>
     <span class="chip">Over $${r.threshold}M · up to ${r.limit} for outside additions</span></div>
     <div class="pcLeagues">${c.confs.map((cf,i)=>{
@@ -1652,7 +1673,7 @@ document.addEventListener("click",e=>{
   if(e.target.id==="pcAdd"&&isPC())mMove(pcPick,pcTarget,null);
 });
 const MSCN = {
-  pcsa2032: { id:"pcsa2032", key:"cfbiyki.pcsa2032.v1", title:"2032 Under the PCSA", def:{struct:"none",cg:8,ccg:"top2"}, fresh:pcPreset },
+  pcsa2032: { id:"pcsa2032", key:"cfbiyki.pcsa2032.v1", title:"2032 Under the PCSA", def:{struct:"none",cg:8,ccg:"top2",mediaShare:65,mediaGrowth:3}, fresh:pcPreset },
   mega: { id: "mega", key: "cfbiyki.mega.v1", title: "Mega Conferences", def: {}, fresh: () => ({}) },
   super: { id: "super", key: "cfbiyki.super.v1", title: "Two Superconferences", def: { struct: "none" }, fresh: () => ({ v: 1, struct: "none", ...superPreset() }) },
   eighty: { id: "eighty", key: "cfbiyki.eighty.v1", title: "80 Teams, 8 Conferences", def: { struct: "none", cg: 7, ncg: "on", split: "bal" },
@@ -2188,16 +2209,233 @@ function mApply() {
   viewMega();
 }
 const MTABS = [["overview", "Overview"], ["conferences", "Conferences"], ["rivals", "Rivals"], ["agreements", "Agreements"], ["season", "Season"], ["standings", "Standings"], ["bracket", "Bracket"], ["schedule", "Schedules"]];
+// PCSA projections use the same football data and seed as the invitation board.
+const pcTabs = [["media","Media & stability"],["targets","Expansion"],["timeline","2032–40"]];
+const mTabs = () => isPC() ? [MTABS[0], ...pcTabs, ...MTABS.slice(1)] : MTABS;
+const pcNav = () => `<div class="fanrow pcNav">${pcTabs.map(([key,label])=>`<a class="btn ghost" href="#pcsa2032/${key}" aria-current="${mstate.tab===key}">${label}</a>`).join("")}</div>`;
+const pcMoney = x => (x<0?"−":"")+"$"+fmt(Math.abs(x),2)+"M";
+const pcDelta = x => (x>0?"+":"")+pcMoney(x);
+const pcAvg = a => a.reduce((n,v)=>n+v,0)/Math.max(1,a.length);
+const pcValue = id => .4+2*nFanV(id);
+const pcBase = pcNames.map((_,i)=>BASE.filter(t=>pcOrigin(t)===i));
+function pcFinances(c,year=2032){
+  const field=MF0(c);
+  return c.confs.map(({k,n},i)=>{
+    const ids=field.filter(t=>c.of[t]===k), base=pcBase[i];
+    const rate=c.revenue[i]*c.mediaShare/100*(1+c.mediaGrowth/100)**(year-2032);
+    const unit=rate/base.reduce((s,t)=>s+pcValue(t),0);
+    const pool=ids.reduce((s,t)=>s+pcValue(t)*unit,0), pay=pool/Math.max(1,ids.length);
+    const baseline=rate/base.length;
+    const strength=pcAvg(ids.map(t=>TEAM[t].elo));
+    const finance=baseline?Math.min(1,pay/baseline):0;
+    const depth=Math.min(1,ids.length/12), quality=clamp((strength-1200)/400,0,1);
+    const stability=Math.round(100*(.4*finance+.3*depth+.3*quality));
+    return {i,k,n,ids,pool,pay,baseline,unit,strength,stability};
+  });
+}
+function pcAssumptions(){
+  return `<details class="card"><summary>How these estimates work</summary>
+    <p>We use the editable revenue assumptions on the <a href="#pcsa2032">invitation board</a> as a starting point. Media share sets the 2032 rights pool for each original 2026 league. Each program contributes a weight of 0.4 plus its fan base and prestige scores, each scaled to the national maximum. Missing fan estimates count as zero.</p>
+    <p>The pool scales with the change in total weight and annual growth. Members split it evenly. These hypothetical media payouts exclude other conference income, expenses and exit fees.</p>
+    <p>Stability awards up to 40 points for maintaining the original per-school payout, 30 for reaching 12 teams and 30 for average Elo between 1,200 and 1,600. It is a comparison score, not a survival probability.</p></details>`;
+}
+function pcMedia(){
+  const c=mstate.cfg;
+  $("#main").innerHTML=pcNav()+`<h2>Media revenue & conference survival</h2>
+    <p>Projected annual media payouts, in millions of dollars. Compare your lineup with the original conferences at the same prices.</p>
+    <form class="card pcForm" id="pcFinance"><label>Media share of revenue (%) <input name="share" type="number" min="0" max="100" required value="${c.mediaShare}"></label>
+    <label>Annual growth through 2040 (%) <input name="growth" type="number" min="-10" max="20" step="0.5" required value="${c.mediaGrowth}"></label>
+    <button class="btn">Update projections</button></form>
+    <div class="pcGrid">${pcFinances(c).map(g=>`<section class="card"><h2>${esc(g.n)}</h2>
+      <strong class="pcNumber">${pcMoney(g.pay)}</strong> per school
+      <p>${pcDelta(g.pay-g.baseline)} vs. original · ${pcMoney(g.pool)} total</p>
+      <b>Stability · ${g.stability}/100</b><meter min="0" max="100" low="55" high="75" optimum="100" value="${g.stability}"></meter>
+      <p class="muted">${g.ids.length} members · ${fmt(g.strength)} average Elo</p>
+      <details><summary>Members & expansion</summary><p>${g.ids.map(t=>esc(TEAM[t].name)).sort().join(", ")}</p>
+      <button class="btn ghost" data-scout="${g.k}">Rank targets</button></details></section>`).join("")}</div>${pcAssumptions()}`;
+  $("#pcFinance").onsubmit=e=>{
+    e.preventDefault();
+    c.mediaShare=+e.target.elements.share.value;
+    c.mediaGrowth=+e.target.elements.growth.value;
+    mApply();
+  };
+}
+function pcProspect(g,id){
+  const distance=pcAvg(g.ids.map(t=>tmiles(t,id)));
+  const rivals=g.ids.filter(t=>rivW(t,id)>0);
+  const pay=(g.pool+g.unit*pcValue(id))/(g.ids.length+1);
+  const gain=pay-g.pay;
+  const geo=g.ids.length?clamp(1-distance/2000,0,1):0;
+  const brand=clamp(mPrest(id)/100,0,1);
+  const ties=Math.min(1,rivals.reduce((s,t)=>s+rivW(t,id),0)/150);
+  const value=g.pay?clamp(.5+gain/g.pay*5,0,1):0;
+  const points=[30*value,25*geo,25*brand,20*ties];
+  const score=points.reduce((a,b)=>a+b,0);
+  return {id,distance,rivals,pay,gain,score,points};
+}
+let pcScout="c1",pcSort="score",pcInclude=false;
+function pcTargets(){
+  const c=mstate.cfg,g=pcFinances(c).find(x=>x.k===pcScout);
+  $("#main").innerHTML=pcNav()+`<h2>Expansion candidates</h2>
+    <div class="pcForm card"><label>Conference <select id="pcLeague">${c.confs.map(x=>`<option value="${x.k}" ${g.k===x.k?"selected":""}>${esc(x.n)}</option>`).join("")}</select></label>
+    <label>Rank by <select id="pcSort"><option value="score">Overall fit</option><option value="gain">Payout change</option><option value="distance">Shortest trips</option><option value="rivals">Most rivals</option><option value="brand">Prestige</option></select></label>
+    <label><input type="checkbox" id="pcInclude" ${pcInclude?"checked":""}> Include blocked moves</label></div>
+    <p>Current payout · <b>${pcMoney(g.pay)}</b> per school. Fit weighs payout change (30%), travel (25%), prestige (25%) and rivalry strength (20%).</p>
+    <div id="pcRanks"></div>`;
+  $("#pcSort").value=pcSort;
+  $("#pcLeague").onchange=e=>{pcScout=e.target.value;pcTargets();};
+  $("#pcSort").onchange=e=>{pcSort=e.target.value;pcTargets();};
+  $("#pcInclude").onchange=e=>{pcInclude=e.target.checked;pcTargets();};
+  const value=x=>pcSort==="brand"?mPrest(x.id):pcSort==="rivals"?x.rivals.length:pcSort==="distance"?-x.distance:x[pcSort];
+  const list=nAll().filter(id=>c.of[id]!==g.k).map(id=>({...pcProspect(g,id),check:pcCheck(c,id,g.k)}))
+    .filter(x=>pcInclude||x.check[0]).sort((a,b)=>value(b)-value(a)||b.score-a.score);
+  $("#pcRanks").innerHTML=list.map((x,i)=>`<article class="card pcRank">
+    <div><b>#${i+1} · ${tn(x.id)}</b> · ${fmt(x.score)}/100 fit
+    <div>${fmt(x.distance)} mi average · ${fmt(mPrest(x.id),1)} prestige · ${x.rivals.length} rivals</div>
+    <details><summary>${x.check[0]?"Eligible":"Blocked"} · Why?</summary><p>${esc(x.check[1])}</p>
+      <p>Fit points · ${["Payout","Travel","Prestige","Rivalries"].map((n,i)=>n+" "+fmt(x.points[i],1)).join(" · ")}</p><p>Rivals · ${x.rivals.map(t=>esc(TEAM[t].name)).join(", ")||"None recorded"}</p></details></div>
+    <div><b>${pcDelta(x.gain)}</b> per school<br>${pcMoney(x.pay)} after move</div>
+    <button class="btn ghost" data-offer="${x.id}">Review offer</button></article>`).join("")||'<p>No eligible candidates. Include blocked moves to see why.</p>';
+}
+document.addEventListener("click",e=>{
+  const {scout,offer}=e.target.dataset;
+  if(scout){pcScout=scout;location.hash="#pcsa2032/targets";}
+  if(offer){pcPick=offer;pcTarget=pcScout;location.hash="#pcsa2032/overview";}
+});
+// Advance one offseason. Resolve competing invitations against the same opening
+// roster. The field and the active 2032 simulation are never edited here.
+function pcWindow(c,year,open,seed){
+  const groups=pcFinances(c,year), byKey=Object.fromEntries(groups.map(g=>[g.k,g]));
+  const bids=[], moved=new Set(), filled=new Set();
+  for(const g of groups){
+    const pool=[];
+    for(const [j,id] of nAll().entries()){
+      const from=byKey[c.of[id]];
+      if(from===g || (from && from.ids.length<=8))continue;
+      if(!open && !pcCheck(c,id,g.k,false,groups,year)[0])continue;
+      const x=pcProspect(g,id);
+      // Keep the school-specific preference shock identical across rule sets.
+      const noise=rng(seed+year*10007+g.i*991+j)();
+      const utility=x.pay*(.94+.12*noise);
+      if(utility<=(from?.pay||0)*1.03)continue;
+      pool.push({...x,g,from,utility,priority:x.score+noise*10});
+    }
+    bids.push(...pool.sort((a,b)=>b.priority-a.priority).slice(0,2));
+  }
+  const log=[];
+  for(const x of bids.sort((a,b)=>b.utility-a.utility)){
+    const {id,g,from}=x;
+    let reason="";
+    if(moved.has(id))reason="Chose another offer";
+    else if(filled.has(g.k))reason="Spot filled";
+    else if(from && Object.values(c.of).filter(k=>k===from.k).length<=8)reason="Eight-team floor";
+    if(!reason){
+      if(!c.of[id]){
+        if(BASE.includes(id))c.out=c.out.filter(t=>t!==id);
+        else c.add.push(id);
+      }
+      c.of[id]=g.k;
+      delete c.dv.div[id];delete c.dv.pod[id];
+      moved.add(id);filled.add(g.k);
+    }
+    log.push({id,from:from?.n||TEAM[id].conf,to:g.n,offer:x.pay,reason});
+  }
+  return log;
+}
+function pcYear(branch,year,seed){
+  let {cfg:c,open}=branch;
+  const log=pcWindow(c,year,open,seed);
+  const oldField=MF,oldSet=MFS;
+  try{
+    c=branch.cfg=mNorm(c);
+    const schedule=megaSchedule(c), sim=megaSim(schedule,seed+year-2032);
+    const groups=pcFinances(c,year);
+    return {year,seed,log,groups,champ:sim.champ,playoff:sim.seeds,warnings:schedule.warn};
+  }finally{MF=oldField;MFS=oldSet;}
+}
+const pcCache=new WeakMap();
+function pcTimeline(){
+  const seed=mstate.sim.seed;
+  $("#main").innerHTML=pcNav()+`<h2>2032–2040 realignment</h2>
+    <p>Start both futures from your current lineup. Each year, compare ${esc(PC_RULES[mstate.cfg.pcRule].name)} rules against unrestricted expansion. Both use the same season seeds and school preferences.</p>
+    <details class="card"><summary>How offers and seasons work</summary>
+    <p>Each league pursues up to two high-fit candidates and signs at most one per year. A school considers offers above its current payout by 3%, adjusted by a seeded preference of up to ±6%. Outside programs start at zero. The highest available adjusted offer wins. Neither simulation lets an existing league drop below eight by transfers.</p>
+    <p>The 2032 offers use original affiliations. Later years use the previous season’s membership, assuming the initial six-year window has ended. Revenue classifications stay fixed. Unrestricted removes the PCSA transfer and size limits. Annual growth changes projected payouts only.</p>
+    <p>Each season uses your football settings and the original Elo ratings. Membership carries forward. Seeds increase by one each year. Results are illustrative and leave your opening lineup unchanged.</p></details>
+    <div class="fanrow"><label>Simulation seed <input type="number" id="pcSeed" step="1" required value="${seed}"></label><button class="btn" id="pcRun">Simulate both futures</button><span role="status" id="pcProgress"></span></div>
+    <div id="pcYears"></div><div id="pcCompare"></div>`;
+  const result=mstate.sim, cached=pcCache.get(result);
+  if(cached){$("#pcSeed").value=cached.seed;pcShowYears(cached.rows);}
+  $("#pcRun").onclick=async e=>{
+    const button=e.target, status=$("#pcProgress");
+    const seedInput=$("#pcSeed");
+    if(!seedInput.reportValidity())return;
+    const trialSeed=seedInput.valueAsNumber;
+    button.disabled=true;seedInput.disabled=true;
+    const branches=[false,true].map(open=>({open,cfg:structuredClone(mstate.cfg)}));
+    const rows=[];
+    try{
+      for(let year=2032;year<=2040;year++){
+        status.textContent="Simulating "+year+"…";
+        await new Promise(resolve=>setTimeout(resolve,10));
+        if(!button.isConnected||mstate?.sim!==result)return;
+        rows.push(branches.map(b=>pcYear(b,year,trialSeed)));
+      }
+      pcCache.set(result,{rows,seed:trialSeed});pcShowYears(rows);
+      status.textContent="18 seasons complete";
+    }catch(err){
+      status.textContent="This lineup could not complete a schedule. Try fewer conference games or a larger field.";
+      console.error(err);
+    }finally{button.disabled=false;seedInput.disabled=false;}
+  };
+}
+function pcSummary(pair){
+  const [limited,free]=pair;
+  return `<section class="card pcSummary"><h2>${limited.year} at a glance</h2>
+    <p class="small muted">Seed ${limited.seed} · Members and annual media payout per school</p>
+    <table><thead><tr><th scope="col">League</th><th scope="col">PCSA</th><th scope="col">Unrestricted</th></tr></thead>
+    <tbody>${limited.groups.map((g,i)=>`<tr><th scope="row">${esc(g.n)}</th>
+      ${[g,free.groups[i]].map(x=>`<td>${x.ids.length} teams<br><b>${pcMoney(x.pay)}</b></td>`).join("")}</tr>`).join("")}</tbody></table>
+    </section>`;
+}
+function pcShowYears(rows){
+  const years=$("#pcYears"), c=mstate.cfg;
+  years.innerHTML=`<div class="fanrow">${rows.map(([r],i)=>`<button class="btn ghost" data-pcyear="${i}">${r.year}</button>`).join("")}</div>`;
+  function show(index){
+    years.querySelectorAll("button").forEach((b,i)=>b.setAttribute("aria-pressed",i===index));
+    const pair=rows[index];
+    $("#pcCompare").innerHTML=pcSummary(pair)+`<div class="pcGrid">${pair.map((r,j)=>{
+      const total=rows.slice(0,index+1).flatMap(x=>x[j].log).filter(b=>!b.reason).length;
+      const accepted=r.log.filter(b=>!b.reason);
+      const line=b=>`<li>${tn(b.id)} · ${esc(b.from)} → ${esc(b.to)} · ${pcMoney(b.offer)} ${esc(b.reason)}</li>`;
+      return `<section class="card"><span class="chip">${r.year} · ${total} moves since 2032</span>
+        <h2>${j?"Unrestricted":esc(PC_RULES[c.pcRule].name)}</h2>
+        ${fan.quiet?"":`<p>Champion · ${tn(r.champ)}</p>`}
+        <h3>Accepted offers</h3><ul>${accepted.map(line).join("")||"<li>No changes this year</li>"}</ul>
+        <details><summary>Other offers (${r.log.length-accepted.length})</summary><ul>${r.log.filter(b=>b.reason).map(line).join("")}</ul></details>
+        <h3>Membership & annual payouts</h3>
+        ${r.groups.map((g,i)=>`<details class="pcRoster"><summary>${esc(g.n)} · ${g.ids.length} teams · ${pcMoney(g.pay)} each</summary>
+          <p>Stability ${g.stability}/100 · ${pcDelta(g.pay-pair[1-j].groups[i].pay)} vs. other scenario</p>
+          ${g.ids.map(id=>tn(id)).join(" ")}</details>`).join("")}
+        ${fan.quiet?"":`<details><summary>Playoff field</summary>${r.playoff.map(t=>tn(t)).join(" ")}</details>`}
+        ${r.warnings.length?`<details><summary>Schedule notes</summary>${r.warnings.map(w=>esc(w)).join("<br>")}</details>`:""}
+      </section>`;
+    }).join("")}</div>`;
+  }
+  years.onclick=e=>{if(e.target.dataset.pcyear!=null)show(+e.target.dataset.pcyear);};
+  show(rows.length-1);
+}
+
 function viewMega(tab) {
   mInit();
   mstate.tab = tab || mstate.tab;
   const c = mstate.cfg, S = mstate.sch;
   $("#rail").hidden = false;
-  $("#tabs").innerHTML = MTABS.map(([k, l]) => `<button role="tab" aria-selected="${k === mstate.tab}" data-mtab="${k}">${l}</button>`).join("");
+  $("#tabs").innerHTML = mTabs().map(([k, l]) => `<button role="tab" aria-selected="${k === mstate.tab}" data-mtab="${k}">${l}</button>`).join("");
   const sizes = c.confs.map(x => S.mem[x.k].length).filter(Boolean);
   $("#sub").textContent = `${MSC.title}${isPC()?" · "+PC_RULES[c.pcRule].name:""}: ${sizes.length} conferences (${sizes.join(", ")} teams), ${c.confs.every(x => mStr(x.k) === c.struct) ? MSTRUCT[c.struct].toLowerCase() : "mixed divisions and pods"}, a ${c.playoff}-team playoff.`;
   $("#tally").innerHTML = `<div><b>${MF.length}</b><span>Teams</span></div><div><b>${sizes.length}</b><span>Conferences</span></div><div><b>${S.inProt.length + S.ncProt.length}</b><span>Protected rivals</span></div><div><b>${c.playoff}</b><span>Playoff</span></div>`;
-  ({ overview: mOverview, conferences: mConferences, rivals: mRivals, agreements: mAgreements, season: mSeason, standings: mStandings, bracket: mBracket, schedule: mSchedule })[mstate.tab]();
+  ({ media:pcMedia, targets:pcTargets, timeline:pcTimeline, overview: mOverview, conferences: mConferences, rivals: mRivals, agreements: mAgreements, season: mSeason, standings: mStandings, bracket: mBracket, schedule: mSchedule })[mstate.tab]();
 }
 const mSeg = (name, opts, cur) => `<div class="seg" role="group">${Object.entries(opts).map(([k, l]) => `<button data-mset="${name}" data-mval="${k}" aria-pressed="${k === String(cur)}">${esc(l)}</button>`).join("")}</div>`;
 const mSelect = (name, vals, cur, lab) => `<select data-mset="${name}" aria-label="${esc(lab)}">${vals.map(([v, l]) => `<option value="${v}" ${String(v) === String(cur) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
@@ -6181,7 +6419,7 @@ function route() {
   else if (page === "money") viewMoney(YTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (page === "markets") viewMarkets(VTABS.some(t => t[0] === tab) ? tab : "overview");
   else if (page === "states") viewStates(JTABS.some(t => t[0] === tab) ? tab : "overview");
-  else if (MSCN[page]) { mScenario(page); viewMega(MTABS.some(t => t[0] === tab) ? tab : "overview"); }
+  else if (MSCN[page]) { mScenario(page); viewMega(mTabs().some(t => t[0] === tab) ? tab : "overview"); }
   else if (page === "random") { setTimeout(() => rRoll(), 0); return; }
   else viewHome();
   window.scrollTo(0, 0);
@@ -6272,7 +6510,7 @@ $("#fanbar").innerHTML=`<label>My team <select id="favorite"><option value="">Ch
  <span id="storageWarning" hidden>Storage unavailable. Changes only last in this tab.</span>`;
 $("#favorite").value=fan.team;
 $("#noSpoilers").checked=fan.quiet;
-$("#noSpoilers").onchange=e=>{fan.quiet=e.target.checked;persistFan();refreshTools();};
+$("#noSpoilers").onchange=e=>{fan.quiet=e.target.checked;persistFan();if(location.hash==="#pcsa2032/timeline")pcTimeline();refreshTools();};
 $("#appearance").value=fan.theme;
 $("#appearance").onchange=e=>{fan.theme=e.target.value;theme();persistFan();};
 $("#favorite").onchange=e=>{fan.team=e.target.value;persistFan();refreshTools();if($(".scen"))drawCards();};
