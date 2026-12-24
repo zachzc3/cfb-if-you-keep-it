@@ -321,7 +321,7 @@ const DATA_V='20261223a';{const f0=window.fetch.bind(window);window.fetch=(u,o)=
 .tools{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:12px 0}
 #hub .tools a{border:1px solid var(--line);padding:9px 13px;border-radius:8px;text-decoration:none}
 #hub .tools a[aria-current]{background:#154637;color:white}
-#campaign,#slots{padding-bottom:60px}#campaign select{max-width:100%}
+#campaign,#slots{padding-bottom:60px}#campaign select{max-width:100%}#transfer:disabled{opacity:.45;cursor:not-allowed}
 </style></head><body>
 <header class="wrap" id="hub"><a href="./">← If You Keep It</a>
 <h1>Rewrite History</h1>
@@ -333,7 +333,7 @@ const DATA_V='20261223a';{const f0=window.fetch.bind(window);window.fetch=(u,o)=
 <main class="wrap" id="vSch" hidden><p id="scStatus"></p><div class="card" id="schSwapCard"></div></main><main class="wrap" id="slots" hidden></main>
 <main class="wrap" id="campaign" hidden>
 <h2>Continue from the realignment lab</h2>
-<p>Start with your lab moves and ratings. Historical baseline follows recorded membership. Butterfly effect lets a league recruit a top team from a slightly weaker league nearby every three seasons. As commissioner you control one league while others recruit. Sandbox lets you move any team.</p>
+<p>Start with your lab moves and ratings. Historical baseline follows recorded membership. Butterfly effect lets a league recruit a top team from a slightly weaker league nearby every three seasons. As commissioner you control one league while others recruit: you get two moves a season, and teams can turn you down. Sandbox lets you move any team.</p>
 <p class="note">Each run lasts up to 30 seasons and saves itself in this browser. From 2027 onward the model reuses the 2026 teams and schedule framework. Ratings adjust for wins above or below expectation. These projections are separate from the PCSA scenario.</p>
 <div class="tools"><label>Start year <input id="beginY" type="number" min="1887" max="2032"></label><select id="styleMode" aria-label="Mode"><option value="baseline">Historical baseline</option><option value="butterfly">Butterfly effect</option><option value="commissioner">Commissioner mode</option><option value="sandbox">Sandbox</option></select><button id="beginRun">Start new timeline</button></div>
 <div id="worldPanel"></div></main>
@@ -2790,18 +2790,43 @@ function milesApart(a,b){
  const p=RLLOC?.[a],q=RLLOC?.[b],r=Math.PI/180;if(!p||!q)return null;
  return 7918*Math.asin(Math.sqrt(Math.sin((q[0]-p[0])*r/2)**2+Math.cos(p[0]*r)*Math.cos(q[0]*r)*Math.sin((q[1]-p[1])*r/2)**2))
 }
-function isNear(id,members){
+function nearMiles(id,members){
  const d=[...members].map(m=>milesApart(id,m)).filter(x=>x!=null).sort((a,b)=>a-b).slice(0,3);
- return !d.length||d.reduce((s,x)=>s+x,0)/d.length<=MOVE_MILES
+ return d.length?d.reduce((s,x)=>s+x,0)/d.length:0
+}
+/* now: average timeline Elo by league. tier: average long-run Elo by league. own: long-run Elo by team. */
+function leagueStrength(w,of,sets){
+ const now={},tier={},own={},y=Math.min(w.year,2026);for(const id in of)own[id]=longRun(id,y);
+ for(const k in sets){const L=[...sets[k]],mean=o=>L.length?L.reduce((s,i)=>s+o[i],0)/L.length:1450;now[k]=mean(w.elo);tier[k]=mean(own)}
+ return {now,tier,own}
+}
+const alone=v=>1500+(v-1500)/3;
+/* Commissioner mode: two moves a season (an invite uses one even when it's turned down) and at most CLUB_MAX members.
+   A team weighs the club against its own league, half on long-run Elo and half on this timeline's, so winning helps
+   recruiting. The club must be STAY points stronger for even odds; distance beyond MOVE_MILES lowers the chance. */
+const CLUB_MOVES=2,CLUB_MAX=20,CLUB_MIN=4,STAY=40;
+const movesLeft=w=>CLUB_MOVES-(w.used?.year===w.year?w.used.n:0);
+const clubSets=(w,of)=>{const o={[w.club]:new Set()};for(const [id,k] of Object.entries(of))if(k!=='Independent')(o[k]??=new Set()).add(id);return o};
+function joinChance(w,of,sets,S,id){
+ const k=of[id],from=k==='Independent'?(alone(S.own[id])+alone(w.elo[id]))/2:(S.tier[k]+S.now[k])/2;
+ return 1/(1+Math.exp((from+STAY-(S.tier[w.club]+S.now[w.club])/2)/25))*Math.min(1,MOVE_MILES/(nearMiles(id,sets[w.club])||1))
+}
+function clubMove(w,of,id){
+ const sets=clubSets(w,of),mine=of[id]===w.club,size=sets[w.club].size;
+ if(movesLeft(w)<1||(mine?size<=CLUB_MIN:size>=CLUB_MAX||w.asked?.[id]===w.year))return;
+ const yes=mine||Math.random()<joinChance(w,of,sets,leagueStrength(w,of,sets),id);
+ w.used={year:w.year,n:CLUB_MOVES-movesLeft(w)+1};(w.asked??={})[id]=w.year;
+ if(yes)w.moves[id]=mine?'Independent':w.club;
+ if(w.news?.year!==w.year)w.news={year:w.year,items:[]};
+ w.news.items.push(bName(id)+(mine?' is released from ':yes?' joins ':' turns down ')+w.club)
 }
 function pickMove(w,of,sets){
- const now={},tier={},own={},y=Math.min(w.year,2026);for(const id in of)own[id]=longRun(id,y);
- for(const k in sets){const L=[...sets[k]],mean=o=>L.reduce((s,i)=>s+o[i],0)/L.length;now[k]=mean(w.elo);tier[k]=mean(own)}
+ const {now,tier,own}=leagueStrength(w,of,sets);
  const joins=(id,to)=>{
  const from=of[id];
  if(from===to||from===w.club||w.moves[id]||w.elo[id]<=now[to])return false;
- const alone=from==='Independent',climb=tier[to]-(alone?1500+(own[id]-1500)/3:tier[from]);
- return climb>=(alone?0:MOVE_UP)&&climb<=MOVE_MAX&&(alone||sets[from].size>4)&&isNear(id,sets[to])
+ const solo=from==='Independent',climb=tier[to]-(solo?alone(own[id]):tier[from]);
+ return climb>=(solo?0:MOVE_UP)&&climb<=MOVE_MAX&&(solo||sets[from].size>4)&&nearMiles(id,sets[to])<=MOVE_MILES
  };
  const offers=Object.keys(sets).filter(k=>k!==w.club&&sets[k].size>=4&&sets[k].size<19)
  .map(to=>({to,id:Object.keys(of).filter(id=>joins(id,to)).sort((a,b)=>w.elo[b]-w.elo[a])[0]})).filter(o=>o.id);
@@ -2821,6 +2846,7 @@ function advance(){
  const m=pickMove(w,of,sets);
  if(m){w.moves[m.id]=m.to;result.move=bName(m.id)+(of[m.id]==='Independent'?' gives up independence for ':' leaves '+of[m.id]+' for ')+m.to}
  }
+ if(w.news?.year===w.year)result.move=[...w.news.items,result.move].filter(Boolean).join(' · ');
  w.log.unshift(result);w.year++
  }finally{[rsM,rsOne,rsSim,rsSt.f]=old}
 }
@@ -2830,15 +2856,24 @@ function drawWorld(){
  const league=k=>rlNameAt(k,Math.min(w.year,2026)),groups=keys.filter(k=>k!=='Independent');
  if(comm&&!w.club)w.club=groups[0];
  keepTimeline();
+ const cs=comm?clubSets(w,of):null,LS=comm?leagueStrength(w,of,cs):null,size=comm?cs[w.club].size:0,left=comm?movesLeft(w):0;
+ const odds=id=>{const p=joinChance(w,of,cs,LS,id);return p<.01?'<1%':Math.round(p*100)+'%'};
+ const tag=id=>bName(id)+' · '+league(of[id])+(comm&&of[id]!==w.club?' · '+(w.asked?.[id]===w.year&&!w.moves[id]?'said no':odds(id)):'');
  $('worldPanel').innerHTML='<section class="card"><h2>'+esc(w.mode)+' · '+(done?'Timeline complete':w.year+' · '+ids.length+' teams')+'</h2>'+
  (done?'':'<div class="tools"><select aria-label="Postseason" id="postType">'+opts(['',...Object.keys(RSF)],k=>RSF[k]||'Era default',w.format)+'</select><button class="primary" id="nextOne">Play season</button><button id="nextFive">Play up to 5 years</button></div>'+
- (comm||w.mode==='sandbox'?'<div class="tools">'+(comm?'<label>My conference <select id="myClub" '+(w.log.length||Object.keys(w.moves).length?'disabled':'')+'>'+opts(groups,league,w.club)+'</select></label>':'')+'<select aria-label="Team" id="recruit">'+opts(ids,i=>bName(i)+' · '+league(of[i]))+'</select>'+(comm?'':'<select aria-label="Destination" id="destination">'+opts(keys,league)+'</select>')+'<button id="transfer">'+(comm?'Invite or release':'Move team')+'</button></div>':''))+
+ (comm||w.mode==='sandbox'?'<div class="tools">'+(comm?'<label>My conference <select id="myClub" '+(w.log.length||Object.keys(w.moves).length?'disabled':'')+'>'+opts(groups,league,w.club)+'</select></label>':'')+'<select aria-label="Team" id="recruit">'+opts(ids,tag,w.pick)+'</select>'+(comm?'':'<select aria-label="Destination" id="destination">'+opts(keys,league)+'</select>')+'<button id="transfer">Move team</button></div>'+(comm?'<p class="note" id="clubNote" role="status">'+(w.news?.year===w.year?'<b>'+w.news.items.map(esc).join('. ')+'.</b> ':'')+left+' of '+CLUB_MOVES+' moves left in '+w.year+'. '+esc(league(w.club))+' has '+size+' teams (at most '+CLUB_MAX+'). Percentages are each team’s chance of accepting: teams prefer a stronger league close to home.</p>':''):''))+
  w.log.map(r=>'<details><summary>'+r.year+' · '+esc(r.winner)+' wins the title'+(r.move?' · '+esc(r.move):'')+'</summary><p>'+esc(r.leaders)+'</p>'+(r.year<=2026?'<a target="_blank" rel="noopener" href="../cfb-cross-era-sim/?year='+r.year+'#season">Actual season ↗</a>':'')+'</details>').join('')+'</section>'+
  '<h2>Conference membership and Elo</h2>'+keys.map(k=>'<details '+(k===w.club?'open':'')+'><summary>'+esc(league(k))+' · '+ids.filter(i=>of[i]===k).length+'</summary><p>'+ids.filter(i=>of[i]===k).map(i=>esc(bName(i))+' '+Math.round(w.elo[i])).join(' · ')+'</p></details>').join('');
  if(done)return;
  $('postType').onchange=e=>{w.format=e.target.value;keepTimeline()};
  if($('myClub'))$('myClub').onchange=e=>{w.club=e.target.value;drawWorld()};
- if($('transfer'))$('transfer').onclick=()=>{let id=$('recruit').value;w.moves[id]=comm?(of[id]===w.club?'Independent':w.club):$('destination').value;drawWorld()};
+ if(comm){
+ const label=()=>{const id=$('recruit').value,mine=of[id]===w.club,no=!mine&&w.asked?.[id]===w.year;w.pick=id;
+ $('transfer').textContent=mine?'Release '+bName(id):'Invite '+bName(id)+(no?'':' ('+odds(id)+')');
+ $('transfer').disabled=left<1||(mine?size<=CLUB_MIN:no||size>=CLUB_MAX)};
+ $('recruit').onchange=label;label()
+ }
+ if($('transfer'))$('transfer').onclick=()=>{let id=$('recruit').value;if(comm)clubMove(w,of,id);else w.moves[id]=$('destination').value;drawWorld()};
  for(const [id,n] of [['nextOne',1],['nextFive',5]])$(id).onclick=()=>{for(let i=0;i<n&&w.log.length<30;i++)advance();drawWorld()}
 }
 
