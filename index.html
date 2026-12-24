@@ -296,6 +296,77 @@ input[type=range] { width: 100%; accent-color: var(--turf); }
 .rules b { font-family: var(--data); letter-spacing: .02em; }
 .foot { color: var(--muted); font-size: 13px; padding-block: 24px; border-top: 1px solid var(--line); }
 @media (max-width: 640px) { .tally { gap: 14px; } .tally b { font-size: 22px; } th, td { padding: 5px 6px; } }
+#fanbar,.filters,.fanrow,.badges,.fanTools {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#fanbar {padding-block:10px;font-size:14px}
+#fanbar label:first-child {margin-right:auto}
+#fanbar select,.filters input,#desk input,#desk select {background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:8px;max-width:100%}
+#fanbar select {max-width:165px}
+.kickoff,.compareGrid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr));gap:12px;margin-bottom:22px}
+.kickoff>* {text-align:left;background:var(--board);color:var(--board-ink);border:0;border-radius:12px;padding:18px;font:600 22px var(--data);text-decoration:none;cursor:pointer}
+.kickoff>*:first-child {background:repeating-linear-gradient(90deg,#ffffff0a 0 1px,transparent 1px 46px),#20583a;border-left:5px solid #f2914f}
+.kickoff small,.scoreboard small {display:block;font:600 14px var(--data);letter-spacing:.09em;text-transform:uppercase;color:#ffbe88;margin-bottom:4px}
+.filters {margin-bottom:16px}
+.filters input {margin-right:auto}
+.filters button,#dock button,.fanTools button {border:1px solid var(--line);background:var(--surface);border-radius:20px;padding:8px 13px;cursor:pointer;font-weight:600}
+.filters [aria-pressed=true],#dock [aria-current=true] {background:var(--board);color:var(--board-ink)}
+.scen p {margin:0;color:var(--muted)}
+.scen .go {text-decoration:none;text-align:center}
+.scen details {margin-bottom:8px}
+summary {cursor:pointer;color:var(--turf);font-weight:600}
+.badges {justify-content:space-between}
+.marks img {width:27px;height:27px;object-fit:contain;margin-left:4px;background:var(--logo-bg);border-radius:5px}
+.method {margin-top:18px}
+.fanTools {margin:4px 0 14px;font-size:14px}
+.fanTools button:hover,.filters button:hover,.kickoff>*:hover {box-shadow:0 0 0 2px var(--pylon)}
+.scoreboard {padding:18px 22px;background:var(--board);color:var(--board-ink);border-radius:12px;margin-bottom:14px}
+.scoreboard h2 {font-size:clamp(23px,4vw,35px);margin:0}
+.scoreboard img {background:#fff;border-radius:10px;object-fit:contain;padding:5px;width:65px;height:65px}
+.scoreboard .fanrow {gap:16px}
+.scoreboard a,.scoreboard button {color:inherit}
+.scoreboard p {margin:8px 0}
+.scoreboard details summary {color:#ffbe88}
+#desk {background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;width:min(680px,94vw);max-height:85dvh;overflow:auto}
+#desk::backdrop {background:#07180fcc}
+#desk .fanrow {margin:12px 0}
+#desk article {border-top:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}
+#desk .exit {float:right;position:sticky;top:0}
+#desk progress {width:100%;accent-color:var(--turf)}
+#desk .team {white-space:normal}
+.team.myTeam {background:var(--pylon-soft);color:var(--ink);outline:2px solid var(--pylon);border-radius:4px}
+#dock,.quiet .champline,.recapped .champline {display:none}
+#rbar {background:var(--surface)}
+@media(max-width:760px){
+ body:has(#dock button){padding-bottom:calc(74px + env(safe-area-inset-bottom))}
+ #dock:not(:empty){display:flex;position:fixed;bottom:0;left:0;right:0;background:var(--surface);border-top:1px solid var(--line);z-index:40;padding:5px 3px calc(5px + env(safe-area-inset-bottom))}
+ #dock button {border:none;flex:1;padding:5px 2px;font:600 15px var(--data);border-radius:7px;min-height:46px}
+ #rbar {bottom:calc(64px + env(safe-area-inset-bottom));width:95%}
+ .seg button,.actions .btn,.filters button,.fanTools button {min-height:42px;min-width:40px}
+ .kickoff {gap:7px;margin-bottom:14px}
+ .kickoff>* {padding:11px 14px;font-size:19px}
+ .filters input {width:100%}
+ #fanbar select {max-width:135px}
+ #fanbar {gap:6px}
+}
+#hub:not(:empty){padding-top:10px}
+#hub:not(:empty)+main {padding-top:2px}
+.quiet .setup ~ .grid2 .card:has(>.champ),.quiet .setup ~ .grid2 .card.champ,
+.quiet .setup ~ h3,.quiet .setup ~ .tw {display:none}
+.quiet .setup ~ .grid2:has(.champ){grid-template-columns:1fr}
+#desk .scoreboard {clear:both}
+#desk .scoreboard .linkbtn {color:white}
+#desk .compareGrid>* {min-width:0;overflow-wrap:anywhere}
+#saveForm {display:flex;flex-wrap:wrap;align-items:end;gap:10px;clear:both}
+#fanbar button {min-height:40px}
+#fanbar label {display:flex;gap:6px;align-items:center}
+#fanbar .hidePref {font-size:13px}
+#fanbar .hidePref input {accent-color:var(--turf);width:17px;height:17px}
+@media(max-width:760px){
+ #fanbar {justify-content:space-between;padding-block:5px}
+ #fanbar .hidePref {margin-right:auto}
+ .marks img {width:23px;height:23px}
+ .fanTools {gap:5px;margin:0 0 10px}
+ .fanTools button {padding:6px 10px}
+}
 </style>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231d7a3e'/><text x='16' y='22.5' font-family='Arial,sans-serif' font-size='18' font-weight='800' text-anchor='middle' fill='%23fff'>Ik</text></svg>">
 <meta property="og:type" content="website">
@@ -319,11 +390,14 @@ input[type=range] { width: 100%; accent-color: var(--turf); }
     <div class="tally" id="tally"></div>
   </div>
 </header>
+<div class="wrap" id="fanbar"></div>
 <nav class="rail" id="rail" hidden><div class="wrap">
   <a class="back" href="#home" aria-label="Back to all scenarios"><span aria-hidden="true">&larr;</span><span class="lbl">All scenarios</span></a>
   <button class="linkbtn" style="white-space:nowrap" id="shareSeason">Share results</button>
   <div class="tabs" role="tablist" id="tabs"></div>
 </div></nav>
+<nav id="dock" aria-label="Scenario shortcuts"></nav><dialog id="desk"></dialog>
+<div class="wrap" id="hub"></div>
 <main class="wrap" id="main"></main>
 <footer class="wrap foot">
   Ratings and team data come from the <a href="https://zachzc3.github.io/cfb-cross-era-sim/">Cross-Era College Football Simulator</a> (CollegeFootballData.com).
@@ -882,20 +956,64 @@ const SCENARIOS = [
   { id: "states", live: true, title: "State Super Teams", tag: "One team per state", d: "Every state's programs merged into one super team: Texas is Texas, A&M, TCU, Baylor, Tech and Houston on one roster; Alabama is Alabama plus Auburn. The best players start. A Swiss season and a playoff decide the best state." },
   { id: "pcsa2032", title: "2032 Under the PCSA", tag: "Projection", d: "If the Protect College Sports Act becomes law: 19-team caps, the $700 million rule and what the map looks like in 2032." },
 ];
+const catalog = {
+ independent:["Build your own","Give 68 independents a schedule and choose a playoff field of 2 to 64."],
+ mega:["Build your own","Move teams into two to four conferences and protect your rivalries."],
+ super:["Realignment","Send Notre Dame to the Big Ten and Clemson to the SEC. Who wins?"],
+ eighty:["Realignment","Draft 80 programs into eight conferences by prestige or geography."],
+ nfl:["NFL-style","Fit 80 programs into four conferences with NFL-style divisions."],
+ nfl32:["NFL-style","Give 32 college programs a pro schedule and a path to the title."],
+ g6:["Playoffs","Give the Group of Six its own postseason and decide what comes next."],
+ prorel:["Leagues","Let teams earn their way into the top tier or drop out of it."],
+ pyramid:["Leagues","Build a multi-level league and follow the climb to the top."],
+ big5:["Leagues","Run five regional leagues with domestic cups and continental play."],
+ worldcup:["Playoffs","Qualify for a World Cup and survive the knockout rounds."],
+ swiss:["Playoffs","Pair teams by record each round before a national playoff."],
+ pro:["NFL-style","Pick a salary cap and see who builds a dynasty through free agency."],
+ farm:["NFL-style","Develop prospects through a network of college affiliates."],
+ clubcup:["Playoffs","Bring regional contenders together for a Club World Cup."],
+ money:["Leagues","Explore how debt and spending limits change promotion races."],
+ markets:["NFL-style","Build a team from the programs around each NFL city."],
+ states:["Realignment","Combine programs into one team per state and play for the title."],
+ pcsa2032:["Realignment","Explore a proposed structure for 2032."]
+};
+let category = "All", searchText = "";
 function viewHome() {
   $("#rail").hidden = true;
-  $("#sub").textContent = "What the sport could look like, simulated with real ratings.";
-  $("#tally").innerHTML = `<div><b>${SCENARIOS.filter(s => s.live).length}</b><span>Live</span></div><div><b>${SCENARIOS.filter(s => !s.live).length}</b><span>Coming</span></div>`;
-  $("#main").innerHTML = `
-    <p class="lead">Pick a scenario. Each one rebuilds the sport a different way, then simulates it with real Elo ratings from the end of the 2026 season.</p>
-    <div class="actions"><button class="btn" data-ract="roll">Random season</button><span class="small muted">Picks a scenario at random, shuffles its settings and plays a new season.</span></div>
-    <div class="scen">${SCENARIOS.map(s => `
-      <article class="card ${s.live ? "live" : ""}">
-        <div>${s.live ? `<span class="chip">Live</span>` : `<span class="chip soon">Coming soon</span>`} <span class="chip">${esc(s.tag)}</span></div>
-        <h2>${esc(s.title)}</h2>
-        <p class="muted small" style="margin:0">${esc(s.d)}</p>
-        ${s.live ? `<a class="btn go" href="#${s.id}" style="text-decoration:none;text-align:center">Open scenario</a>` : ""}
-      </article>`).join("")}</div>`;
+  $("#sub").textContent = "Choose a format, set the rules and play out a season.";
+  const live = SCENARIOS.filter(s=>s.live);
+  const daily = live[Math.floor(Date.now()/86400000)%live.length];
+  $("#tally").innerHTML = `<div><b>${live.length}</b><span>Scenarios</span></div>`;
+  $("#main").innerHTML = `<div class="kickoff">
+    <a href="#${daily.id}"><small>Start here · Today's pick</small>${esc(daily.title)} →</a>
+    <a href="#mega/conferences"><small>Build your own</small>Redraw the map →</a>
+    <button data-ract="roll"><small>Surprise me</small>Play a random season ↻</button>
+  </div>
+  <div class="filters"><input type="search" id="findScenario" aria-label="Search scenarios" placeholder="Search scenarios" value="${esc(searchText)}">
+  ${["All",...new Set(Object.values(catalog).map(c=>c[0]))].map(c=>`<button data-filter="${c}" aria-pressed="${category===c}">${c}</button>`).join("")}</div>
+  <div class="scen"></div>
+  <details class="card method"><summary>How are games simulated?</summary>
+  <p>Elo measures team strength. In the single-season formats, a higher rating improves a team's chances. The model turns the rating gap and home advantage into a projected margin, then adds random variation so underdogs can win. Results update ratings as the season unfolds.</p>
+  <p>Replay a seed with the same settings to repeat a season. Odds count wins across repeated simulations with the current schedule. Multi-year scenarios have their own rules for roster and league changes.</p></details>`;
+  drawCards();
+}
+function drawCards(){
+  const fav=TEAM[fan.team];
+  const matches=SCENARIOS.filter(s=>(category==="All"||catalog[s.id][0]===category) &&
+    [s.title,s.tag,s.d,...catalog[s.id]].join(" ").toLowerCase().includes(searchText.trim().toLowerCase()));
+  $(".scen").innerHTML=matches.map(s=>{
+    const [group,desc]=catalog[s.id];
+    const pool=s.id==="g6"?D.g6:D.teams;
+    const teams=[...pool].sort((a,b)=>b.elo-a.elo);
+    const start=SCENARIOS.indexOf(s)*3% (teams.length-3);
+    const featured=teams.slice(start,start+3);
+    if(fav && pool.some(t=>t.id===fan.team) && !featured.includes(fav)) featured[0]=fav;
+    return `<article class="card"><div class="badges"><span class="chip">${s.live?esc(s.tag):"Coming soon"}</span>
+      ${s.live?`<span class="marks" aria-hidden="true">${featured.map(t=>logo(t.id)).join("")}</span>`:""}</div>
+      <h2>${esc(s.title)}</h2><p>${desc}</p>
+      <details><summary>Format details</summary><p class="small">${esc(s.d)}</p></details>
+      ${s.live?`<a class="btn go" href="#${s.id}" aria-label="Open ${esc(s.title)}">${group==="Build your own"?"Customize":"Explore"} →</a>`:""}</article>`;
+  }).join("")||'<p role="status">No matches. Try another category or search.</p>';
 }
 const TABS = [["overview", "Overview"], ["teams", "Teams"], ["season", "Season"], ["bracket", "Bracket"], ["bowls", "Bowls"], ["odds", "Odds"], ["schedule", "Schedules"], ["rivals", "Rivals"]];
 function viewIndependent(tab) {
@@ -6006,6 +6124,279 @@ document.addEventListener("change", e => {
   if (t.dataset.set === "power") { state.cfg.power = +t.value; applyCfg(); return; }
 });
 document.addEventListener("input", e => { if (e.target.dataset.set === "playoff") { const b = e.target.parentElement.querySelector("b"); if (b) b.textContent = e.target.value; } });
+// Shared scenario tools. Each entry reuses the original settings and simulation engine.
+const engines = {
+ act:[()=>state,applyCfg,(s,n)=>simulateSeason(s,n,false)],
+ mact:[()=>mstate,mApply,megaSim], nact:[()=>nstate,nApply,nSim],
+ gact:[()=>gstate,gApply,(s,n)=>gSim(s,n,true)],
+ lact:[()=>lstate,lApply], bact:[()=>bstate,bApply], wact:[()=>wstate,wApply],
+ zact:[()=>zstate,zApply], qact:[()=>qstate,qApply], kact:[()=>kstate,kApply],
+ xact:[()=>xstate,xApply], yact:[()=>ystate,yApply], vact:[()=>vstate,vApply], jact:[()=>jstate,jApply]
+};
+const desk=$("#desk"), fanKey="cfb.fan.v1";
+let fan={team:"",theme:"auto",saved:[],recent:[],quiet:false};
+try { Object.assign(fan,JSON.parse(localStorage.getItem(fanKey))); } catch {}
+function persistFan(){
+  try {localStorage.setItem(fanKey,JSON.stringify(fan));}
+  catch {$("#storageWarning").hidden=false;}
+}
+function theme(){
+  if(fan.theme==="auto") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme=fan.theme;
+}
+theme();
+$("#fanbar").innerHTML=`<label>My team <select id="favorite"><option value="">Choose team</option>
+ ${[...D.teams,...D.g6].sort((a,b)=>a.name.localeCompare(b.name)).map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join("")}</select></label>
+ <button class="linkbtn" data-tool="library">Saved & history</button>
+ <label class="hidePref"><input type="checkbox" id="noSpoilers">Hide season spoilers</label>
+ <select id="appearance" aria-label="Color theme"><option value="auto">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+ <span id="storageWarning" hidden>Storage unavailable. Changes only last in this tab.</span>`;
+$("#favorite").value=fan.team;
+$("#noSpoilers").checked=fan.quiet;
+$("#noSpoilers").onchange=e=>{fan.quiet=e.target.checked;persistFan();refreshTools();};
+$("#appearance").value=fan.theme;
+$("#appearance").onchange=e=>{fan.theme=e.target.value;theme();persistFan();};
+$("#favorite").onchange=e=>{fan.team=e.target.value;persistFan();refreshTools();if($(".scen"))drawCards();};
+document.addEventListener("input",e=>{if(e.target.id==="findScenario"){searchText=e.target.value;drawCards();}});
+function currentScenario(){
+  const id=location.hash.slice(1).split("/")[0], r=RND.find(t=>t.id===id);
+  if(!r)return null;
+  const [get,apply,simulate]=engines[r.sim], s=get();
+  if(!s)return null;
+  const result=s.sim||s.run, last=(result.seasons||result.cycles||result.eds)?.at(-1);
+  const champ=result.champ||last?.champ||last?.wc?.champ||last?.res?.champ||last?.nfl?.champ||last?.cont?.[0]?.champ;
+  const winner=TEAM[champ]?.name||champ||"";
+  const title=SCENARIOS.find(t=>t.id===id).title;
+  return {id,s,result,champ,winner,title,apply,simulate,kind:r.sim,last};
+}
+const tool=(key,label)=>`<button class="btn ghost" data-tool="${key}">${esc(label)}</button>`;
+function panel(title,html){
+  desk.innerHTML=`${tool("close","Close").replace("btn ghost","btn ghost exit")}<h2>${esc(title)}</h2>${html}`;
+  if(!desk.open)desk.showModal();
+  desk.scrollTop=0;
+}
+const recordText=r=>r?`${r.w}–${r.l}`:"";
+function alignment(c){
+  const {s,kind}=c;
+  if(kind==="mact")return s.cfg.confs.map(cf=>[cf.n,s.sch.mem[cf.k]||[]]);
+  if(kind==="nact")return s.cfg.confs.map((cf,i)=>[cf.n||NV.names[i],cf.divs.flatMap(d=>d.t)]);
+  return [];
+}
+function snapshot(c){
+  const {id,title,s,result,winner}=c;
+  return {id,title,cfg:structuredClone(s.cfg),seed:result.seed,winner,summary:$("#sub").textContent,
+    groups:alignment(c),records:s.sim?.rec,when:Date.now(),odds:estimates.get(result)};
+}
+const estimates=new WeakMap(), previous=new Map();
+let latest,activeResult;
+function remember(c){
+  if(activeResult===c.result)return;
+  activeResult=c.result;
+  const now=snapshot(c);
+  if(latest?.id===now.id && JSON.stringify(latest.cfg)!==JSON.stringify(now.cfg))previous.set(now.id,latest);
+  latest=now;
+  const top=fan.recent[0];
+  if(top?.id===now.id && top.seed===now.seed && JSON.stringify(top.cfg)===JSON.stringify(now.cfg))return;
+  fan.recent.unshift(now);fan.recent.length=Math.min(15,fan.recent.length);persistFan();
+}
+function restore(item){
+  desk.close();
+  history.pushState(null,"","#"+item.id);
+  route();
+  const c=currentScenario();
+  c.s.cfg=structuredClone(item.cfg);
+  c.result.seed=item.seed;
+  c.apply();
+  if(item.odds)estimates.set(currentScenario().result,item.odds);
+  window.scrollTo(0,0);
+}
+function library(){
+  const rows=(list,saved)=>list.map((item,i)=>`<article><b>${esc(item.name||item.title)}</b> · ${new Date(item.when).toLocaleDateString()}
+  <div class="small muted">${esc(item.summary)}</div>
+  Seed ${item.seed}${fan.quiet?"":" · "+esc(item.winner)}${item.odds?" · "+item.odds.n+" trials":""}
+  <div class="fanrow">${tool((saved?"load":"recent")+i,"Replay")}${saved?tool("delete"+i,"Remove"):tool("pin"+i,"Save")}</div></article>`).join("");
+  panel("Saved & history",`<p>Stored in this browser. Replay applies the saved settings and seed.</p>
+    ${fan.saved.length>=2?`<div class="fanrow">${[0,1].map(j=>`<select id="compare${j}" aria-label="Scenario ${j+1}">${fan.saved.map((x,i)=>`<option value="${i}" ${i===j?"selected":""}>${esc(x.name)} · ${x.seed}</option>`).join("")}</select>`).join("")}${tool("compare","Compare")}</div>`:"<p>Save two scenarios to compare them side by side.</p>"}
+    ${rows(fan.saved,true)}<h3>Last 15 simulations</h3>${rows(fan.recent,false)||"Open a scenario to start your history."}`);
+}
+function compare(){
+  const pair=[0,1].map(i=>fan.saved[$("#compare"+i).value]);
+  if(pair[0]===pair[1]){ $("#compare1").setCustomValidity("Choose a different save.");$("#compare1").reportValidity();return; }
+  const teamSet=new Set(pair.flatMap(x=>Object.keys(x.records||{})));
+  const teams=[...teamSet].sort((a,b)=>TEAM[a].name.localeCompare(TEAM[b].name));
+  const col=x=>`<div><h3>${esc(x.name)}</h3>${esc(x.summary)}<p>Seed ${x.seed}<br>Winner · ${esc(x.winner)}</p>
+    ${x.groups.map(([name,ids])=>`<details><summary>${esc(name)} (${ids.length})</summary>${ids.map(id=>esc(TEAM[id].name)).join(", ")}</details>`).join("")}
+    ${x.odds?`<p>${x.odds.n} simulated seasons</p>`:""}</div>`;
+  panel("Compare scenarios",`<div class="compareGrid">${pair.map(col).join("")}</div>
+    ${teams.length?`<label>Follow a team <select id="compareTeam">${teams.map(t=>`<option value="${t}">${esc(TEAM[t].name)}</option>`).join("")}</select></label><div id="teamDiff" class="compareGrid"></div><p class="small">Run title odds before saving each scenario to compare championship rates.</p>`:""}${tool("library","Back to saved")}`);
+  if(!teams.length)return;
+  const pick=$("#compareTeam");
+  pick.value=teamSet.has(fan.team)?fan.team:teams[0];
+  pick.onchange=()=>$("#teamDiff").innerHTML=pair.map(x=>{
+    const t=pick.value,r=x.records?.[t],group=x.groups.find(g=>g[1].includes(t));
+    return `<div><b>${esc(x.name)}</b><br>${r?esc(group?.[0]||"")+" "+recordText(r):"Outside field"}${r&&x.odds?" · "+fmt(100*(x.odds.wins[t]||0)/x.odds.n,1)+"% titles":""}</div>`;
+  }).join("");
+  pick.onchange();
+}
+function oddsPanel(c){
+  const data=estimates.get(c.result);
+  panel("Title odds",`<p>Repeat this schedule with different seeds. Save the results to compare formats. Your current season stays intact.</p>
+    <div class="fanrow">${tool("run100","100 seasons")}${tool("run1000","1,000 seasons")}</div>
+    ${data?`<p>Championships in ${data.n} seasons</p>${tool("save","Save with odds")}
+      <table><thead><tr><th>Program</th><th>Titles</th><th>Rate</th></tr></thead><tbody>
+      ${Object.keys(c.result.rec).sort((a,b)=>(data.wins[b]||0)-(data.wins[a]||0)).map(id=>`<tr><td>${tn(id)}</td><td>${data.wins[id]||0}</td><td>${fmt(100*(data.wins[id]||0)/data.n,1)}%</td></tr>`).join("")}</tbody></table>`:""}`);
+}
+async function trials(c,n){
+  panel("Simulating seasons",`<progress id="trialProgress" max="${n}" value="0"></progress><p id="count"></p>${tool("close","Cancel")}`);
+  const bar=$("#trialProgress"),wins={};
+  let i=0;
+  while(i<n){
+    if(!bar.isConnected||!desk.open||currentScenario()?.result!==c.result)return;
+    const start=performance.now();
+    do{
+      const id=c.simulate(c.s.sch,100000+i++).champ;
+      wins[id]=(wins[id]||0)+1;
+    }while(i<n&&performance.now()-start<30);
+    bar.value=i;$("#count").textContent=i+" / "+n;
+    await new Promise(resolve=>setTimeout(resolve,0));
+  }
+  if(!desk.open||!bar.isConnected)return;
+  estimates.set(c.result,{wins,n});
+  if(fan.recent[0]?.id===c.id){fan.recent[0].odds={wins,n};persistFan();}
+  oddsPanel(c);
+}
+function finalLine(c){
+  const g=c.result.games?.at(-1);
+  if(!g)return "Final season · "+(c.last?.year||c.last?.wcY||"");
+  const opponent=g.a===c.champ?g.b:g.a;
+  return [recordText(c.result.rec[c.champ]),"Beat "+TEAM[opponent].name+" "+Math.max(g.sa,g.sb)+"–"+Math.min(g.sa,g.sb)].filter(Boolean).join(" · ");
+}
+function highlights(c){
+  const sim=c.result;
+  if(!sim.log)return "";
+  const lines=[];
+  let upset=0,game,rival,margin=0;
+  for(const g of sim.log){
+    if(!TEAM[g.a]||!TEAM[g.b])continue;
+    const diff=(TEAM[g.a].elo-TEAM[g.b].elo)*Math.sign(g.sb-g.sa);
+    const score=TEAM[g.a].name+" "+g.sa+"–"+g.sb+" "+TEAM[g.b].name;
+    if(diff>upset){upset=diff;game=score;}
+    if((/riv/i.test(g.type||g.g?.kind)||g.g?.riv)&&Math.abs(g.sa-g.sb)>margin){margin=Math.abs(g.sa-g.sb);rival=score;}
+  }
+  if(game)lines.push("Biggest upset by starting Elo · "+game);
+  if(rival)lines.push("Largest rivalry margin · "+rival);
+  const rank=sim.order||sim.rank||[];
+  const out=rank.find(t=>!sim.seeds.includes(t));
+  if(out)lines.push("Highest ranked outside the field · "+TEAM[out].name);
+  const perfect=Object.keys(sim.rec).filter(t=>sim.rec[t].w && !sim.rec[t].l).sort((a,b)=>sim.rec[b].w-sim.rec[a].w);
+  if(perfect.length)lines.push("Unbeaten · "+perfect.map(t=>TEAM[t].name).join(", "));
+  const late=sim.games.filter(g=>g.ri>=sim.games.at(-1).ri-1).flatMap(g=>[g.a,g.b]);
+  const seed=t=>sim.sd?.[t]||sim.seeds.indexOf(t)+1;
+  const darkHorse=late.sort((a,b)=>seed(b)-seed(a))[0];
+  if(darkHorse&&sim.seeds.length>=4)lines.push("Lowest seed in the final four · No. "+seed(darkHorse)+" "+TEAM[darkHorse].name);
+  const races=alignment(c).map(([name,ids])=>[name,ids.map(t=>sim.rec[t]?.w).filter(Number.isFinite).sort((a,b)=>b-a)]).filter(x=>x[1].length>=2);
+  const gap=x=>x[1][0]-x[1][1];
+  if(races.length){const first=races.sort((a,b)=>gap(a)-gap(b))[0];lines.push("Closest race by total wins · "+first[0]+" ("+first[1].slice(0,2).join(" vs ")+")");}
+  return `<details><summary>Season highlights</summary>${lines.map(x=>`<p>${esc(x)}</p>`).join("")}</details>`;
+}
+function recap(c){
+  const label=c.last?(c.last.cont?.[0]?.name||"Final season")+" champion":c.id==="g6"?"Group of Six champion":"National champion";
+  return `<section class="scoreboard"><div class="fanrow">${logo(c.champ)}<div><small>${esc(label)}</small><h2>${esc(c.winner)}</h2>${esc(finalLine(c))}</div></div>
+    <p>${c.simulate?`<a href="#${c.id}/bracket">View bracket</a> · `:""}<button class="linkbtn" data-tool="graphic">Download result</button></p>${highlights(c)}</section>`;
+}
+function graphic(c){
+  const canvas=document.createElement("canvas");canvas.width=1200;canvas.height=630;
+  const ctx=canvas.getContext("2d");
+  ctx.fillStyle="#153f2c";ctx.fillRect(0,0,1200,630);
+  ctx.fillStyle="#ffffff10";for(let i=0;i<1200;i+=100)ctx.fillRect(i,0,2,630);
+  ctx.fillStyle="#ee8b46";ctx.fillRect(60,142,120,7);
+  for(const [y,size,line,color] of [[95,34,"COLLEGE FOOTBALL IF YOU KEEP IT","#fff"],[230,38,c.title,"#ffbd85"],[350,90,c.winner,"#fff"],[430,45,finalLine(c),"#fff"],[565,27,"Simulated result   /   Seed "+c.result.seed+"   /   zachzc3.github.io/cfb-if-you-keep-it","#c9e0cf"]]){
+    ctx.fillStyle=color;ctx.font="bold "+size+"px sans-serif";ctx.fillText(line,60,y,1080);
+  }
+  const a=document.createElement("a");a.download=c.id+"-"+c.result.seed+".png";a.href=canvas.toDataURL();a.click();
+}
+function navButtons(){return [...document.querySelectorAll("#tabs button")];}
+function refreshTools(){
+  const c=currentScenario(),hub=$("#hub"),dock=$("#dock");
+  hub.innerHTML=dock.innerHTML="";
+  document.body.classList.remove("quiet","recapped");
+  if(!c)return;
+  remember(c);
+  const {s,id,result,simulate}=c, buttons=navButtons();
+  const nav=simulate?["Overview","Season","Standings","Bracket","Schedules"].filter(t=>buttons.some(b=>b.textContent===t)).slice(0,4):buttons.slice(0,4).map(b=>b.textContent);
+  dock.innerHTML=nav.map(t=>{
+    const i=buttons.findIndex(b=>b.textContent===t);
+    return `<button data-tool="nav${i}" aria-current="${buttons[i].getAttribute("aria-selected")}">${esc(t==="Overview"?"Setup":t)}</button>`;
+  }).join("")+'<button data-tool="more">More</button>';
+  const fav=fan.team, rec=result.rec?.[fav],group=rec&&alignment(c).find(x=>x[1].includes(fav));
+  const weekly=simulate&&s.tab==="season";
+  const show=weekly&&!fan.quiet;
+  document.body.classList.toggle("quiet",!!(simulate&&fan.quiet&&["season","overview"].includes(s.tab)));
+  document.body.classList.toggle("recapped",!!show);
+  hub.innerHTML=`<div class="fanTools">
+    ${tool("save","Save")}${previous.has(id)?tool("undo","Undo settings"):""}
+    ${simulate?tool("odds","Title odds"):""}
+    ${simulate&&s.tab==="overview"?tool("presets","Presets"):""}
+    ${c.kind==="mact"?tool("map","Map"):""}
+    ${weekly?tool("quiet",fan.quiet?"Reveal champion":"Hide champion"):""}
+    ${!simulate?tool("recap","Final recap"):""}
+    ${rec?tool("follow",TEAM[fav].name+(group?" · "+group[0]:"")+(fan.quiet?"":" "+recordText(rec))+" →"):fav&&simulate?'<span class="small muted">My team is outside this field</span>':""}
+  </div>${show?recap(c):""}`;
+  document.querySelectorAll("#main .team").forEach(el=>el.classList.toggle("myTeam",!!fav&&!!el.querySelector('img[src="logos/'+fav+'.png"]')));
+}
+function applyPreset(c,i){
+  const k=c.kind, cfg=c.s.cfg;
+  if(k==="act")Object.assign(cfg,{model:["swiss","fixed","allswiss"][i],playoff:[12,4,64][i]});
+  if(k==="mact")Object.assign(cfg,{cs:{},struct:["pod","div","none"][i],playoff:[12,4,32][i],cg:[9,8,10][i]});
+  if(k==="nact")Object.assign(cfg,{pp:(c.id==="nfl"?[6,2,8]:[7,4,8])[i],seeding:i===2?"record":"div"});
+  if(k==="gact")Object.assign(cfg,{field:[12,8,16][i],pow:[1,0,2][i]});
+  desk.close();c.apply();
+}
+document.addEventListener("click",e=>{
+  const filter=e.target.closest("[data-filter]");
+  if(filter){
+    category=filter.dataset.filter;
+    document.querySelectorAll("[data-filter]").forEach(b=>b.setAttribute("aria-pressed",b===filter));
+    drawCards();return;
+  }
+  const action=e.target.closest("[data-tool]")?.dataset.tool;
+  if(!action)return;
+  const c=currentScenario(), i=Number(action.match(/\d+$/)?.[0]);
+  switch(action.replace(/\d+$/,"")){
+    case "nav":desk.close();navButtons()[i].click();break;
+    case "more":panel("All views",'<div class="fanrow">'+navButtons().map((b,j)=>tool("nav"+j,b.textContent)).join("")+"</div>");break;
+    case "close":desk.close();break;
+    case "library":library();break;
+    case "save":case "pin":{
+      const item=action==="save"?snapshot(c):fan.recent[i];
+      panel("Save scenario",`<form id="saveForm"><label>Name <input required maxlength="56" value="${esc(item.title)}"></label><button class="btn">Save</button></form>`);
+      $("#saveForm").onsubmit=ev=>{ev.preventDefault();fan.saved.unshift({...item,name:$("#saveForm input").value.trim()||item.title});persistFan();library();};break;
+    }
+    case "load":restore(fan.saved[i]);break;
+    case "recent":restore(fan.recent[i]);break;
+    case "delete":if(confirm("Remove this saved scenario?")){fan.saved.splice(i,1);persistFan();library();}break;
+    case "compare":compare();break;
+    case "undo":restore(previous.get(c.id));break;
+    case "graphic":graphic(c);break;
+    case "recap":panel("Final recap",recap(c));break;
+    case "follow":c.s.team=fan.team;history.pushState(null,"","#"+c.id+"/schedule");route();break;
+    case "map":{
+      history.pushState(null,"","#"+c.id+"/conferences");route();
+      $(".mmap")?.scrollIntoView({block:"center"});break;
+    }
+    case "quiet":fan.quiet=!fan.quiet;$("#noSpoilers").checked=fan.quiet;persistFan();refreshTools();break;
+    case "odds":oddsPanel(c);break;
+    case "run":trials(c,i);break;
+    case "presets":{
+      const labels={act:["Swiss weeks · 12 teams","Regional · 4 teams","Full Swiss · 64 teams"],mact:["Pods · 12 teams · 9 conference games","Divisions · 4 teams · 8 conference games","No divisions · 32 teams · 10 conference games"],nact:["Division winners first","Small field · division winners first","Largest field · seed by record"],gact:["12 teams · 1 power game","8 teams · no power games","16 teams · 2 power games"]};
+      panel("Season presets",["Realistic","Traditional","Maximum chaos"].map((x,j)=>`<div class="fanrow">${tool("preset"+j,x)} ${labels[c.kind][j]}</div>`).join(""));break;
+    }
+    case "preset":applyPreset(c,i);break;
+  }
+});
+new MutationObserver(refreshTools).observe($("#main"),{childList:true});
+window.addEventListener("hashchange",()=>desk.close());
+
 window.addEventListener("hashchange", route);
 $("#built").textContent = `Scenario data built ${D.built}.`;
 route();
