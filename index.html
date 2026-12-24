@@ -145,7 +145,7 @@ select, input[type=number] { border: 1px solid var(--line); background: var(--su
 .mb:active { cursor: grabbing; }
 .mb.sel { outline: 3px dashed var(--pylon); outline-offset: 3px; }
 .mlay { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 12px; align-items: start; }
-@media (max-width: 820px) { .mlay { grid-template-columns: 1fr; } }
+@media (max-width: 820px) { .mlay { grid-template-columns: minmax(0,1fr); } .mlay > * {min-width:0} }
 .mside { position: sticky; top: 56px; max-height: calc(100vh - 70px); overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
 .mside h3 { margin-top: 12px; }
 .mside details { border-top: 1px solid var(--line); padding: 6px 0; }
@@ -367,6 +367,19 @@ summary {cursor:pointer;color:var(--turf);font-weight:600}
  .fanTools {gap:5px;margin:0 0 10px}
  .fanTools button {padding:6px 10px}
 }
+.pcBoard {margin-bottom:14px;border-top:4px solid var(--turf)}
+.pcBoard .fanrow,.pcBoard details {margin-top:12px}
+.pcBoard .btn {text-decoration:none}
+.pcBoard .btn:disabled {opacity:.5;cursor:not-allowed}
+.pcBoard select,.pcBoard input {display:block;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:8px;width:100%;min-height:42px}
+.pcBoard label {flex:1;min-width:min(180px,100%);font-weight:600}
+.pcLeagues {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:14px}
+.pcLeagues>div {background:var(--turf-soft);padding:10px;border-radius:8px;overflow-wrap:anywhere}
+.pcLeagues strong {display:block;font:600 22px var(--data)}
+.pcDecision {flex:1 1 280px;border-left:4px solid var(--turf);padding-left:10px}
+.pcDecision.blocked {border-color:var(--pylon)}
+.pcBoard li {margin:8px 0}
+@media(max-width:650px){.pcLeagues{grid-template-columns:repeat(2,minmax(0,1fr))}.pcBoard .chip{white-space:normal}}
 </style>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231d7a3e'/><text x='16' y='22.5' font-family='Arial,sans-serif' font-size='18' font-weight='800' text-anchor='middle' fill='%23fff'>Ik</text></svg>">
 <meta property="og:type" content="website">
@@ -954,7 +967,7 @@ const SCENARIOS = [
   { id: "money", live: true, title: "Money Pyramid", tag: "Debt and deductions", d: "Promotion and relegation with the books open: TV money falls off a cliff below the top, the relegated get parachutes, owners set the wages and wages buy strength. Overspend and it's administration (12 points docked) or liquidation back to the bottom." },
   { id: "markets", live: true, title: "NFL Markets", tag: "32 cities, 32 programs", d: "Only programs in an NFL market survive, one per city, playing as that market's team: LSU for New Orleans, Notre Dame for Chicago, Georgia for Atlanta. Alabama, Clemson and Oregon are gone. NFL divisions, a 17-game schedule and a 14-team playoff." },
   { id: "states", live: true, title: "State Super Teams", tag: "One team per state", d: "Every state's programs merged into one super team: Texas is Texas, A&M, TCU, Baylor, Tech and Houston on one roster; Alabama is Alabama plus Auburn. The best players start. A Swiss season and a playoff decide the best state." },
-  { id: "pcsa2032", title: "2032 Under the PCSA", tag: "Projection", d: "If the Protect College Sports Act becomes law: 19-team caps, the $700 million rule and what the map looks like in 2032." },
+  { id: "pcsa2032", live: true, title: "2032 Under the PCSA", tag: "Projection", d: "Use Section 205 of the Protect College Sports Act to test invitations. Compare two versions of the bill and a 19-team house rule, then simulate 2032." },
 ];
 const catalog = {
  independent:["Build your own","Give 68 independents a schedule and choose a playoff field of 2 to 64."],
@@ -975,7 +988,7 @@ const catalog = {
  money:["Leagues","Explore how debt and spending limits change promotion races."],
  markets:["NFL-style","Build a team from the programs around each NFL city."],
  states:["Realignment","Combine programs into one team per state and play for the title."],
- pcsa2032:["Realignment","Explore a proposed structure for 2032."]
+ pcsa2032:["Realignment","Can the SEC add Clemson? Test conference invitations under the Protect College Sports Act."]
 };
 let category = "All", searchText = "";
 function viewHome() {
@@ -1544,7 +1557,102 @@ function eightyPreset() {
   mem.forEach((m, j) => m.forEach(t => of[t] = confs[j].k));
   return { confs, of, add: g6, out: [] };
 }
+// PCSA is a single realignment window. Use the original football affiliations
+// for every offer so a school cannot shed coverage by moving twice on the board.
+const PC_RULES = {
+ agreed: { name:"House amendment", threshold:600, limit:22, years:1 },
+ senate: { name:"Earlier Senate bill", threshold:700, limit:20, years:3 },
+ houseRule: { name:"19-team house rule", threshold:700, limit:19, years:3 }
+};
+const pcNames = ["Big Ten","SEC","ACC","Big 12"];
+const isPC = () => MSC.id === "pcsa2032";
+const mYear = () => isPC() ? 2032 : 2027;
+const pcOrigin = id => pcNames.indexOf(TEAM[id].conf);
+function pcPreset() {
+  const confs=pcNames.map((n,i)=>({k:"c"+(i+1),n}));
+  const of=Object.fromEntries(BASE.map(t=>[t,confs[Math.max(0,pcOrigin(t))].k]));
+  return {v:1,confs,of,ag:[],pcRule:"agreed",revenue:[1000,1000,750,650]};
+}
+let pcPick, pcTarget="c2";
+function pcCheck(c,id,k,existing=false){
+  const rule=PC_RULES[c.pcRule], i=c.confs.findIndex(x=>x.k===k);
+  const original=pcOrigin(id), size=mstate.sch.mem[k].length+(existing?0:1);
+  const covered=c.revenue[i]>rule.threshold;
+  if(!existing && c.of[id]===k)return [false,"Already in this conference."];
+  if(original===i)return [true,"Returns to its original conference."];
+  if(!covered)return [true,"This league is at or below the modeled revenue threshold."];
+  if(c.revenue[original]>rule.threshold) {
+    if(size>=Math.ceil(.75*(BASE.length+G6IDS.length)))return [true,"Meets the 75% FBS threshold."];
+    return [false,pcNames[original]+" also exceeds $"+rule.threshold+"M. A covered acquisition would require at least 75% of FBS."];
+  }
+  if(size>rule.limit)return [false,"This would put the league at "+size+" teams. The limit for this addition is "+rule.limit+"."];
+  return [true,"Outside the covered group. This puts the league at "+size+" of "+rule.limit+" teams."];
+}
+function pcInvite(){
+  const c=mstate.cfg, [allowed,reason]=pcCheck(c,pcPick,pcTarget);
+  return `<div role="status" class="pcDecision ${allowed?"":"blocked"}"><b>${allowed?"Eligible":"Unavailable"} · ${esc(TEAM[pcPick].name)} → ${esc(mstate.sch.cname(pcTarget))}</b>
+    <div>${esc(reason)}</div></div>
+    <button class="btn" id="pcAdd" ${allowed?"":"disabled"}>Move team & simulate</button>
+    <details style="flex-basis:100%"><summary>Compare this invitation under all three rules</summary>
+      ${Object.entries(PC_RULES).map(([key,r])=>{
+        const [ok,why]=pcCheck({...c,pcRule:key},pcPick,pcTarget);
+        return `<p><b>${r.name} · $${r.threshold}M / ${r.limit} · ${ok?"Eligible":"Unavailable"}</b><br>${esc(why)}</p>`;
+      }).join("")}
+    </details>`;
+}
+function pcBoard(){
+  if(!isPC())return "";
+  const c=mstate.cfg,S=mstate.sch,r=PC_RULES[c.pcRule];
+  if(!pcPick)pcPick=idOf("Clemson");
+  const moves=MF.filter(t=>pcNames[pcOrigin(t)]!==pcNames[c.confs.findIndex(x=>x.k===c.of[t])]);
+  const rows=moves.map(t=>{
+    const [ok,why]=pcCheck(c,t,c.of[t],true);
+    return `<li>${tn(t)} · ${esc(TEAM[t].conf)} → ${esc(S.cname(c.of[t]))}${ok?"":`<div class="warn">Outside current rules · ${esc(why)}</div>`}</li>`;
+  });
+  const options=(values,selected)=>values.map(([v,n])=>`<option value="${v}" ${selected===v?"selected":""}>${esc(n)}</option>`).join("");
+  return `<section class="card pcBoard">
+    <div class="badges"><h2>2032 invitation board</h2><a href="#pcsa2032/season" class="btn">Play season →</a></div>
+    <p>Notre Dame starts in the Big Ten. Try Clemson or Memphis to the SEC, then compare the rules before making a move.</p>
+    <div class="fanrow"><label>Rules <select id="pcRule">${options(Object.entries(PC_RULES).map(([v,x])=>[v,x.name]),c.pcRule)}</select></label>
+    <span class="chip">Over $${r.threshold}M · up to ${r.limit} for outside additions</span></div>
+    <div class="pcLeagues">${c.confs.map((cf,i)=>{
+      const n=S.mem[cf.k].length,high=c.revenue[i]>r.threshold;
+      return `<div><b>${esc(cf.n)}</b><strong>${n} teams</strong><span class="small">${high?Math.max(0,r.limit-n)+" outside spots":"Below or at threshold"}</span></div>`;
+    }).join("")}</div>
+    <div class="fanrow"><label>Program <select id="pcSchool">${options([...BASE,...G6IDS].sort((a,b)=>TEAM[a].name.localeCompare(TEAM[b].name)).map(t=>[t,TEAM[t].name]),pcPick)}</select></label>
+      <label>Destination <select id="pcTarget">${options(c.confs.map(x=>[x.k,x.n]),pcTarget)}</select></label></div>
+    <div id="pcResult" class="fanrow">${pcInvite()}</div>
+    <details ${moves.some(t=>!pcCheck(c,t,c.of[t],true)[0])?"open":""}><summary>Changes from 2026 · ${moves.length} additions or transfers · ${c.out.length} dropped</summary>
+    <ul>${rows.join("")}${c.out.map(t=>`<li>${tn(t)} · outside the simulated field</li>`).join("")}</ul></details>
+    <p class="small muted">Uses hypothetical conference revenues and 2026 team ratings.</p>
+    <details id="pcInputs"><summary>Revenue assumptions & bill text</summary>
+      <p>These are hypothetical highest annual conference revenues from FY2025 onward, in millions of dollars. Edit them to test which conferences cross the threshold. A rule change keeps your lineup and flags conflicting moves above.</p>
+      <div class="pcLeagues">${c.confs.map((cf,i)=>`<label>${esc(pcNames[i])} ($M)<input type="number" min="0" max="10000" step="any" data-pcrev="${i}" value="${c.revenue[i]}"></label>`).join("")}</div>
+      <p>We model a football move as a media rights acquisition by an existing conference. A league over the threshold cannot take a covered school unless the resulting league includes at least 75% of FBS (${Math.ceil(.75*(BASE.length+G6IDS.length))} of ${BASE.length+G6IDS.length} here). The ${r.limit}-team limit applies to additions from outside that group.</p>
+      <p>For the first six years the lookback is ${r.years} year${r.years===1?"":"s"}. Afterward the bill uses membership the day before the transaction. We assume unchanged 2026 affiliations until one 2032 realignment window. Independents and Group of Six programs start outside the covered group. The four leagues are fixed. New leagues, mergers and contract terms are outside this model.</p>
+      <p>Teams use the simulator’s 2026 ratings. The 2032 lineup and results are hypothetical. Section 205 sources · <a href="https://www.congress.gov/bill/119th-congress/senate-bill/4668/text/eah">House amendment agreed to by the Senate</a> · <a href="https://www.congress.gov/bill/119th-congress/senate-bill/4668/text/es">Senate version</a>. The 19-team option is a house rule.</p>
+    </details>
+  </section>`;
+}
+document.addEventListener("change",e=>{
+  if(!isPC()||!mstate)return;
+  const t=e.target;
+  if(t.id==="pcSchool"||t.id==="pcTarget"){
+    pcPick=$("#pcSchool").value;pcTarget=$("#pcTarget").value;
+    $("#pcResult").innerHTML=pcInvite();
+  }else if(t.id==="pcRule"){
+    mstate.cfg.pcRule=t.value;mApply();
+  }else if(t.dataset.pcrev!=null){
+    if(!t.value||!t.checkValidity()){t.value=mstate.cfg.revenue[t.dataset.pcrev];return;}
+    mstate.cfg.revenue[t.dataset.pcrev]=+t.value;mApply();
+    $("#pcInputs").open=true;
+  }
+});
+document.addEventListener("click",e=>{
+  if(e.target.id==="pcAdd"&&isPC())mMove(pcPick,pcTarget,null);
+});
 const MSCN = {
+  pcsa2032: { id:"pcsa2032", key:"cfbiyki.pcsa2032.v1", title:"2032 Under the PCSA", def:{struct:"none",cg:8,ccg:"top2"}, fresh:pcPreset },
   mega: { id: "mega", key: "cfbiyki.mega.v1", title: "Mega Conferences", def: {}, fresh: () => ({}) },
   super: { id: "super", key: "cfbiyki.super.v1", title: "Two Superconferences", def: { struct: "none" }, fresh: () => ({ v: 1, struct: "none", ...superPreset() }) },
   eighty: { id: "eighty", key: "cfbiyki.eighty.v1", title: "80 Teams, 8 Conferences", def: { struct: "none", cg: 7, ncg: "on", split: "bal" },
@@ -1948,11 +2056,16 @@ function megaSchedule(mc) {
   throw err;
 }
 function mRounds(n, late) {
-  const rs = playoffRounds(n, false), back = [Date.UTC(2028, 0, 17), Date.UTC(2028, 0, 8), Date.UTC(2028, 0, 1), Date.UTC(2027, 11, late ? 23 : 18), Date.UTC(2027, 11, late ? 18 : 11)];
+  const rs = playoffRounds(n, false);
+  const back = isPC()
+    ? (late && rs.length===5
+      ? [Date.UTC(2033,0,15), Date.UTC(2033,0,8), Date.UTC(2033,0,1), Date.UTC(2032,11,24), Date.UTC(2032,11,18)]
+      : [Date.UTC(2033,0,8), Date.UTC(2033,0,1), Date.UTC(2032,11,24), Date.UTC(2032,11,18), Date.UTC(2032,11,10)])
+    : [Date.UTC(2028, 0, 17), Date.UTC(2028, 0, 8), Date.UTC(2028, 0, 1), Date.UTC(2027, 11, late ? 23 : 18), Date.UTC(2027, 11, late ? 18 : 11)];
   rs.forEach((r, i) => r.date = back[rs.length - 1 - i]);
   return rs;
 }
-const MCCG = Date.UTC(2027, 11, 4), MCCG2 = Date.UTC(2027, 11, 11);
+const mTitleDate = (second=false) => Date.UTC(mYear(),11,second ? 11 : 4);
 function megaSim(SCH, seed) {
   const R = rng(seed), mc = SCH.mc, elo = {}, rec = {}, crec = {}, log = [], beat = new Set();
   MF.forEach(t => { elo[t] = TEAM[t].elo; rec[t] = { w: 0, l: 0 }; crec[t] = { w: 0, l: 0 }; });
@@ -1984,9 +2097,9 @@ function megaSim(SCH, seed) {
     const cst = mStr(c.k, mc), pw = cst === "pod" ? MDIV.pod.map((_, i) => st.find(t => SCH.dvOf(t) === i)) : [];
     if (mc.ccg === "bracket" && pw.length === 4 && pw.every(Boolean)) {   // the four pod winners: semifinals on campus Dec 4, final Dec 11
       const sd = sortSt(pw), fx = MSEMI[mc.semi][1], semis = fx ? fx.map(([x, y]) => [pw[x], pw[y]]) : [[sd[0], sd[3]], [sd[1], sd[2]]];
-      const fin = semis.map(([x, y]) => { const [h, v] = sd.indexOf(x) < sd.indexOf(y) ? [x, y] : [y, x], r = game(h, v, 1); ccgs.push({ conf: c.k, a: h, b: v, sa: r.sa, sb: r.sb, w: r.w, rd: "Semifinal", date: MCCG, home: h, sh: sd.indexOf(h) + 1, sv: sd.indexOf(v) + 1 }); return r.w; });
+      const fin = semis.map(([x, y]) => { const [h, v] = sd.indexOf(x) < sd.indexOf(y) ? [x, y] : [y, x], r = game(h, v, 1); ccgs.push({ conf: c.k, a: h, b: v, sa: r.sa, sb: r.sb, w: r.w, rd: "Semifinal", date: mTitleDate(), home: h, sh: sd.indexOf(h) + 1, sv: sd.indexOf(v) + 1 }); return r.w; });
       const r = game(fin[0], fin[1], 0);
-      ccgs.push({ conf: c.k, a: fin[0], b: fin[1], sa: r.sa, sb: r.sb, w: r.w, rd: "Championship", date: MCCG2, how: fx ? "the pod-winner bracket" : "the pod-winner bracket, seeded by record", sh: sd.indexOf(fin[0]) + 1, sv: sd.indexOf(fin[1]) + 1 });
+      ccgs.push({ conf: c.k, a: fin[0], b: fin[1], sa: r.sa, sb: r.sb, w: r.w, rd: "Championship", date: mTitleDate(true), how: fx ? "the pod-winner bracket" : "the pod-winner bracket, seeded by record", sh: sd.indexOf(fin[0]) + 1, sv: sd.indexOf(fin[1]) + 1 });
       champs[c.k] = r.w; return;
     }
     if ((mc.ccg === "div" || mc.ccg === "bracket") && cst !== "none") {
@@ -1994,7 +2107,7 @@ function megaSim(SCH, seed) {
       pair = sortSt(wins).slice(0, 2); how = cst === "pod" ? "the two best pod winners" : "division winners";
       if (pair.length < 2) pair = null;
     } else if (mc.ccg !== "none" && M.length >= 2) { pair = st.slice(0, 2); how = "the top two in the standings"; }
-    if (pair) { const r = game(pair[0], pair[1], 0); ccgs.push({ conf: c.k, a: pair[0], b: pair[1], sa: r.sa, sb: r.sb, w: r.w, how, rd: "Championship", date: MCCG }); champs[c.k] = r.w; }
+    if (pair) { const r = game(pair[0], pair[1], 0); ccgs.push({ conf: c.k, a: pair[0], b: pair[1], sa: r.sa, sb: r.sb, w: r.w, how, rd: "Championship", date: mTitleDate() }); champs[c.k] = r.w; }
     else champs[c.k] = st[0];
   });
   // ranking: average of power-rating rank and record rank, as in Everyone's Independent
@@ -2008,7 +2121,7 @@ function megaSim(SCH, seed) {
   });
   let seeds = field.sort((x, y) => order.indexOf(x) - order.indexOf(y));
   if (mc.auto === "on" && mc.ccg !== "nochamp" && mc.seeding === "champs") seeds = seeds.filter(t => champSet.has(t)).concat(seeds.filter(t => !champSet.has(t)));
-  const late = ccgs.some(g => g.date === MCCG2), confs = mc.confs.filter(x => SCH.mem[x.k].length), CB = mc.pb === "conf" && confs.length >= 2 && confs.length <= 4;
+  const late = ccgs.some(g => g.date === mTitleDate(true)), confs = mc.confs.filter(x => SCH.mem[x.k].length), CB = mc.pb === "conf" && confs.length >= 2 && confs.length <= 4;
   const sd = {}, reg = {}, champOf = k => champs[k] && mc.auto === "on" && mc.ccg !== "nochamp" ? champs[k] : null;
   let rounds, slots, regionNames = null;
   if (CB) {
@@ -2064,7 +2177,7 @@ let mstate = null, mDrag = null, mSel = null;
 function mInit() {
   if (mstate) return;
   const cfg = mLoad();
-  mstate = { cfg, tab: "overview", week: 0, team: idOf("Michigan"), seed: 2027, rteam: null };
+  mstate = { cfg, tab: "overview", week: 0, team: idOf("Michigan"), seed: mYear(), rteam: null };
   mstate.sch = megaSchedule(cfg); mstate.sim = megaSim(mstate.sch, mstate.seed);
 }
 function mApply() {
@@ -2082,7 +2195,7 @@ function viewMega(tab) {
   $("#rail").hidden = false;
   $("#tabs").innerHTML = MTABS.map(([k, l]) => `<button role="tab" aria-selected="${k === mstate.tab}" data-mtab="${k}">${l}</button>`).join("");
   const sizes = c.confs.map(x => S.mem[x.k].length).filter(Boolean);
-  $("#sub").textContent = `${MSC.title}: ${sizes.length} conferences (${sizes.join(", ")} teams), ${c.confs.every(x => mStr(x.k) === c.struct) ? MSTRUCT[c.struct].toLowerCase() : "mixed divisions and pods"}, a ${c.playoff}-team playoff.`;
+  $("#sub").textContent = `${MSC.title}${isPC()?" · "+PC_RULES[c.pcRule].name:""}: ${sizes.length} conferences (${sizes.join(", ")} teams), ${c.confs.every(x => mStr(x.k) === c.struct) ? MSTRUCT[c.struct].toLowerCase() : "mixed divisions and pods"}, a ${c.playoff}-team playoff.`;
   $("#tally").innerHTML = `<div><b>${MF.length}</b><span>Teams</span></div><div><b>${sizes.length}</b><span>Conferences</span></div><div><b>${S.inProt.length + S.ncProt.length}</b><span>Protected rivals</span></div><div><b>${c.playoff}</b><span>Playoff</span></div>`;
   ({ overview: mOverview, conferences: mConferences, rivals: mRivals, agreements: mAgreements, season: mSeason, standings: mStandings, bracket: mBracket, schedule: mSchedule })[mstate.tab]();
 }
@@ -2092,7 +2205,7 @@ const mControls = () => `<div class="actions"><button class="btn" data-mact="sim
   <label class="small muted">Seed <input id="mSeed" type="number" value="${mstate.sim.seed}" style="width:110px"></label><button class="btn ghost" data-mact="seed">Replay seed</button>
   <span class="champline">Champion: ${tn(mstate.sim.champ)}</span></div>`;
 const mWk = w => w + 15 - mstate.sch.W;   // the last Saturday (Nov 27) is always Week 14
-const mDate = (w, wd) => fmtDate(Date.UTC(2027, 10, 27) - 7 * (mstate.sch.W - 1 - w) * DAY, wd);
+const mDate = (w, wd) => fmtDate(Date.UTC(mYear(), 10, 27) - 7 * (mstate.sch.W - 1 - w) * DAY, wd);
 const mCol = k => MCOL[Math.max(0, mstate.cfg.confs.findIndex(c => c.k === k)) % MCOL.length];
 function mType(g) {
   const S = mstate.sch;
@@ -2104,10 +2217,10 @@ function mType(g) {
 function mSetup() {
   const c = mstate.cfg, n = c.confs.length, ss = c.confs.map(x => mStr(x.k)), K = { dv: ss.some(x => x !== "none"), pod: ss.includes("pod"), mixed: new Set(ss).size > 1, one: ss[0] };
   return `<section class="card setup">
-    <div class="head"><h2>Scenario setup</h2><span class="small muted">Changes rebuild the 2027 schedule and re-simulate. <button class="linkbtn" data-mact="reset">Reset to defaults</button></span></div>
+    <div class="head"><h2>Scenario setup</h2><span class="small muted">Changes rebuild the ${mYear()} schedule and re-simulate. <button class="linkbtn" data-mact="reset">Reset to defaults</button></span></div>
     ${setupMode()}
     <div class="opts">
-      <div class="opt">${MSC.id === "eighty" ? `<span class="lab">Start over: redraw the conferences</span><div class="seg" role="group">${[[0, "Geography first"], [10, "Balanced"], [20, "Prestige first"]].map(([w, l]) => `<button data-mact="restart" data-pw="${w}" aria-pressed="${c.pw === w}">${l}</button>`).join("")}</div>
+      <div class="opt">${isPC() ? `<span class="lab">2032 lineup</span><button class="btn ghost" data-mact="restart">Restore opening lineup</button><div class="hint">Use the invitation board above or drag teams in <a href="#pcsa2032/conferences">Conferences</a>. The title game targets January 8, 2033. A five-round playoff with two conference rounds finishes January 15.</div>` : MSC.id === "eighty" ? `<span class="lab">Start over: redraw the conferences</span><div class="seg" role="group">${[[0, "Geography first"], [10, "Balanced"], [20, "Prestige first"]].map(([w, l]) => `<button data-mact="restart" data-pw="${w}" aria-pressed="${c.pw === w}">${l}</button>`).join("")}</div>
         <div class="hint">The 68 power programs plus the 12 best Group of Six programs. The top eight by prestige (AP poll history and titles) each anchor a conference; everyone else joins the nearest one, ten to a conference, then teams swap between neighbors to even out prestige. Geography first keeps conferences tightest; Prestige first evens them out most. Drag anyone on the <a href="#${MSC.id}/conferences">Conferences</a> tab.</div>` : MSC.id === "super" ? `<span class="lab">Start over</span><div class="seg" role="group"><button data-mact="restart">Back to the 2027 lineup</button></div>
         <div class="hint">Big Ten 24 (adds Notre Dame, Miami, Stanford, Cal, Virginia, North Carolina), SEC 20 (adds Clemson, Georgia Tech, Florida State, NC State), an ACC rebuilt with the best of the American and Sun Belt, and the Big 12 and Pac-12 as they are. Drag anyone on the <a href="#${MSC.id}/conferences">Conferences</a> tab.</div>` : `<span class="lab">Start over from</span>${mSeg("preset", { 2: "2 conferences", 3: "3", 4: "4" }, "")}
         <div class="hint">You have ${n} conferences. Starting over grows the biggest 2026 conferences into two, three or four mega conferences, nearest teams first. Then drag teams on the <a href="#${MSC.id}/conferences">Conferences</a> tab.</div>`}
@@ -2145,10 +2258,10 @@ function mOverview() {
     return `<tr class="click" data-mteam="${t}"><td><b>${esc(x.n)}</b></td><td>${tn(t)}</td><td class="n">${sim.rec[t].w}-${sim.rec[t].l}</td><td class="small muted">${g ? `Beat ${esc(TEAM[g.w === g.a ? g.b : g.a].name)} ${Math.max(g.sa, g.sb)}-${Math.min(g.sa, g.sb)}` : "No title game"}</td><td class="n">${sim.seeds.includes(t) ? "Seed " + (sim.seeds.indexOf(t) + 1) : "Out"}</td></tr>`;
   }).join("");
   const anyDv = c.confs.some(x => mStr(x.k) !== "none"), mixed = c.confs.some(x => mStr(x.k) !== mStr(c.confs[0].k)), unitTxt = mixed ? "division or pod" : mUnit(mStr(c.confs[0].k)); const unitsTxt = mixed ? "divisions or pods" : unitTxt + "s";
-  $("#main").innerHTML = mSetup() + `
+  $("#main").innerHTML = pcBoard() + mSetup() + `
     <div class="grid2">
       <section class="card"><h2>How it works</h2>
-        <p class="small">${MSC.id === "eighty" ? `Eighty programs in eight conferences of ten, each built around one of the eight biggest names by prestige (${c.confs.map(x => S.mem[x.k].slice().sort((a, b) => mPrest(b) - mPrest(a))[0]).filter(Boolean).map(t => esc(TEAM[t].name)).join(", ")}) ${c.pw === 0 ? "drawn by geography" : c.pw === 20 ? "and balanced on prestige first" : "and balanced between geography and prestige"}. Change any of it by dragging the team marbles` : MSC.id === "super" ? `The Big Ten and SEC consolidate into superconferences of ${S.mem.c1 ? S.mem.c1.length : 0} and ${S.mem.c2 ? S.mem.c2.length : 0}, the ACC refills from the American and Sun Belt, and the Big 12 and Pac-12 carry on. Change any of it by dragging the team marbles` : "Every power program plays in a mega conference you build: drag the team marbles"} between conferences${anyDv ? ` and ${unitsTxt}` : ""} on the <a href="#${MSC.id}/conferences">Conferences</a> tab.
+        <p class="small">${isPC() ? `Test the ${PC_RULES[c.pcRule].name} in four existing leagues. Move teams` : MSC.id === "eighty" ? `Eighty programs in eight conferences of ten, each built around one of the eight biggest names by prestige (${c.confs.map(x => S.mem[x.k].slice().sort((a, b) => mPrest(b) - mPrest(a))[0]).filter(Boolean).map(t => esc(TEAM[t].name)).join(", ")}) ${c.pw === 0 ? "drawn by geography" : c.pw === 20 ? "and balanced on prestige first" : "and balanced between geography and prestige"}. Change any of it by dragging the team marbles` : MSC.id === "super" ? `The Big Ten and SEC consolidate into superconferences of ${S.mem.c1 ? S.mem.c1.length : 0} and ${S.mem.c2 ? S.mem.c2.length : 0}, the ACC refills from the American and Sun Belt, and the Big 12 and Pac-12 carry on. Change any of it by dragging the team marbles` : "Every power program plays in a mega conference you build: drag the team marbles"} between conferences${anyDv ? ` and ${unitsTxt}` : ""} on the <a href="#${MSC.id}/conferences">Conferences</a> tab.
         Each team plays ${c.cg} conference games: ${anyDv ? `everyone in its ${unitTxt}${mixed ? " where it has one" : ""}, ` : ""}${c.xr ? `${c.xr} protected rival${c.xr > 1 ? "s" : ""}${anyDv ? ` from other ${unitsTxt}` : ""}, ` : ""}and a rotation through the rest.
         ${c.ncp === "off" ? `There are no non-conference power games: the rest of the schedule is Group of Six${c.fcs === "on" ? " and FCS" : ""} schools. ` : ""}${c.nc && c.ncp !== "off" ? `Up to ${c.nc} non-conference rival${c.nc > 1 ? "s are" : " is"} kept every year (Georgia-Georgia Tech, Clemson-South Carolina when they're split up). ` : ""}
         ${c.ag.length && c.ncp !== "off" ? `${c.ag.length} scheduling agreement${c.ag.length > 1 ? "s" : ""} (<a href="#${MSC.id}/agreements">Agreements</a>) add${c.ag.length > 1 ? "" : "s"} a challenge Saturday. ` : ""}
@@ -2245,13 +2358,14 @@ function mConferences() {
     const cs = mStr(cf.k), body = cs === "none" ? `<div class="mdiv" data-i="0"><div class="mm">${sortT(M).map(mMarble).join("")}</div>${here(cf.k, null)}</div>`
       : MDIV[cs].map((dn, i) => { const d = M.filter(t => S.dvOf(t) === i); return `<div class="mdiv" data-i="${i}"><span><i class="mdc" style="background:${mDivCol(cf.k, i)}"></i><input class="mdvn" data-mdvren="${cf.k}" data-i="${i}" value="${esc(mDvName(cf.k, i))}" style="--n:${mDvName(cf.k, i).length}" maxlength="24" aria-label="${mUnit(cs)} name"> <small title="${c.split === "bal" ? "Teams · total prestige" : "Teams · average Elo"}">${d.length} · ${!d.length ? "–" : c.split === "bal" ? Math.round(d.reduce((x, t) => x + mPrest(t), 0)) + " prestige" : Math.round(d.reduce((x, t) => x + TEAM[t].elo, 0) / d.length)}</small></span><div class="mm">${sortT(d).map(mMarble).join("")}</div>${here(cf.k, i)}</div>`; }).join("");
     return `<section class="mconf" data-k="${cf.k}" style="--cc:${MCOL[ci % MCOL.length]}">
-      <div class="mh"><input data-mren="${cf.k}" value="${esc(cf.n)}" maxlength="28" aria-label="Conference name"><select class="mcs" data-mcs="${cf.k}" aria-label="${esc(cf.n)} structure">${Object.entries(MSTRUCT).map(([v, l]) => `<option value="${v}" ${v === cs ? "selected" : ""}>${l}</option>`).join("")}</select><small>${M.length} teams</small>${c.confs.length > 2 ? `<button class="mx" data-mact="delconf" data-k="${cf.k}" title="Remove this conference (its teams go to the nearest one)" aria-label="Remove ${esc(cf.n)}">×</button>` : ""}</div>
+      <div class="mh"><input data-mren="${cf.k}" value="${esc(cf.n)}" maxlength="28" aria-label="Conference name"><select class="mcs" data-mcs="${cf.k}" aria-label="${esc(cf.n)} structure">${Object.entries(MSTRUCT).map(([v, l]) => `<option value="${v}" ${v === cs ? "selected" : ""}>${l}</option>`).join("")}</select><small>${M.length} teams</small>${!isPC() && c.confs.length > 2 ? `<button class="mx" data-mact="delconf" data-k="${cf.k}" title="Remove this conference (its teams go to the nearest one)" aria-label="Remove ${esc(cf.n)}">×</button>` : ""}</div>
       ${body}
       <div class="small muted" style="margin-top:6px">${M.length ? `Average Elo ${avg} · longest trip ${fmt(far)} mi` : "Empty: drag teams in"}</div></section>`;
   }).join("");
   $("#main").innerHTML = `
+    ${isPC()?`<p><a href="#pcsa2032">Invitation board</a> · ${PC_RULES[c.pcRule].name} · Moves are checked against the original football affiliations.</p>`:""}
     <div class="actions">${mSeg("struct", MSTRUCT, c.struct)}
-      ${c.confs.length < 8 ? `<button class="btn ghost" data-mact="addconf">+ Add a conference</button>` : ""}
+      ${!isPC() && c.confs.length < 8 ? `<button class="btn ghost" data-mact="addconf">+ Add a conference</button>` : ""}
       ${c.confs.some(x => mStr(x.k) !== "none") ? `<span class="small muted">Draw divisions and pods by</span>${mSeg("split", { geo: "Geography", bal: "Balanced prestige" }, c.split)}<button class="btn ghost" data-mact="resplit">Re-draw</button>` : ""}
       <span class="small muted">Start over: ${MSC.id !== "mega" ? `<button class="linkbtn" data-mact="restart">${MSC.id === "super" ? "the 2027 lineup" : "the original draw"}</button>` : `<button class="linkbtn" data-mset="preset" data-mval="2">2</button> · <button class="linkbtn" data-mset="preset" data-mval="3">3</button> · <button class="linkbtn" data-mset="preset" data-mval="4">4 conferences</button>${c.out.length || c.add.length ? ` · <button class="linkbtn" data-mact="field68">back to the 68</button>` : ""}`}</span></div>
     <p class="muted small">${mMsg ? `<b>${esc(mMsg)}</b> ` : ""}${sel ? `<b>${esc(TEAM[sel].name)}</b> picked: drag it, or tap “${inF ? "Move" : "Add"} here” on a conference, division or pod${inF ? ", or drop it in the trash" : ""}. Tap it again to put it down.` : `Drag a team marble to another conference${c.struct !== "none" ? ` or ${S.unit}` : ""}, into the trash, or in from the list on the side; or tap one and then tap where it goes. Tap a conference${c.struct !== "none" ? ` or ${S.unit}` : ""} name to rename it. Every move rebuilds the schedule and re-simulates.`}</p>
@@ -2263,6 +2377,10 @@ function mConferences() {
 function mOver(el) { document.querySelectorAll("#mBoard .over, #mSide .over").forEach(x => { if (x !== el) x.classList.remove("over"); }); if (el) el.classList.add("over"); }
 function mMove(id, k, i) {
   const c = mstate.cfg;
+  if(isPC() && c.of[id]!==k){
+    const [ok,reason]=pcCheck(c,id,k);
+    if(!ok){panel("Invitation unavailable","<p>"+esc(reason)+"</p>");return;}
+  }
   if (!MFS.has(id)) { if (BASE.includes(id)) c.out = c.out.filter(x => x !== id); else c.add.push(id); delete c.dv.div[id]; delete c.dv.pod[id]; }
   if (c.of[id] !== k) { c.of[id] = k; delete c.dv.div[id]; delete c.dv.pod[id]; }
   if (i != null && mStr(k) !== "none") c.dv[mStr(k)][id] = i;
@@ -2318,8 +2436,8 @@ function mSeason() {
   const btns = Array.from({ length: S.W }, (_, w) => `<button class="btn ${w === wk ? "" : "ghost"}" data-mwk="${w}" style="padding:5px 9px">${mWk(w)}</button>`).join("") + `<button class="btn ${wk === "ccg" ? "" : "ghost"}" data-mwk="ccg" style="padding:5px 9px">Title games</button>`;
   let title, body;
   if (wk === "ccg") {
-    const two = sim.ccgs.some(g => g.date === MCCG2);
-    title = `Conference title games <span class="muted small">${fmtDate(MCCG, true)}${two ? ` semifinals · ${fmtDate(MCCG2, true)} championships` : ""}</span>`;
+    const two = sim.ccgs.some(g => g.date === mTitleDate(true));
+    title = `Conference title games <span class="muted small">${fmtDate(mTitleDate(), true)}${two ? ` semifinals · ${fmtDate(mTitleDate(true), true)} championships` : ""}</span>`;
     body = sim.ccgs.length ? [...sim.ccgs].sort((x, y) => x.date - y.date).map(g => card(g.a, g.b, g.sa, g.sb, `${S.cname(g.conf)} ${g.rd === "Semifinal" ? "semifinal" : "Championship"}`, g.home ? `at ${TEAM[g.home].name}` : "Neutral site")).join("") : `<p class="muted">${mstate.cfg.ccg === "nochamp" ? "No title games and no conference champions." : "No title games: first place wins each conference."}</p>`;
   } else {
     const L = sim.log.filter(x => x.wk === wk).sort((x, y) => ({ chal: 0, ncr: 1, conf: 2, g6: 3, fcs: 4 })[x.g.kind] - ({ chal: 0, ncr: 1, conf: 2, g6: 3, fcs: 4 })[y.g.kind]);
@@ -2334,8 +2452,8 @@ function mPodBracket(k) {
   const S = mstate.sch, sim = mstate.sim, semis = sim.ccgs.filter(q => q.conf === k && q.rd === "Semifinal"), f = sim.ccgs.find(q => q.conf === k && q.rd === "Championship");
   const side = (id, sd, win, score) => `<div class="s ${win ? "win" : ""}"><span class="team"><span class="seed">${sd}</span>${logo(id)}<span>${esc(TEAM[id].name)}</span><span class="tag">${esc(mDvName(k, S.dvOf(id)))}</span></span><span class="num">${score}</span></div>`;
   const m = (g, site) => `<div class="m"><div class="site">${site}</div>${side(g.a, g.sh, g.w === g.a, g.sa)}${side(g.b, g.sv, g.w === g.b, g.sb)}</div>`;
-  return `<div class="mbr"><div><div class="sub">Semifinals · ${fmtDate(MCCG, true)}</div>${semis.map(g => m(g, `at ${esc(TEAM[g.home].name)}`)).join("")}</div>
-    <div><div class="sub">Championship · ${fmtDate(MCCG2, true)}</div>${m(f, "Neutral site")}<div class="small muted">Seeds are the pod winners by conference record.</div></div></div>`;
+  return `<div class="mbr"><div><div class="sub">Semifinals · ${fmtDate(mTitleDate(), true)}</div>${semis.map(g => m(g, `at ${esc(TEAM[g.home].name)}`)).join("")}</div>
+    <div><div class="sub">Championship · ${fmtDate(mTitleDate(true), true)}</div>${m(f, "Neutral site")}<div class="small muted">Seeds are the pod winners by conference record.</div></div></div>`;
 }
 function mStandings() {
   const c = mstate.cfg, S = mstate.sch, sim = mstate.sim;
@@ -2384,7 +2502,7 @@ function mSchedule() {
     <div class="actions"><select id="mTeamPick" aria-label="Team">${[...MF].sort((a, b) => TEAM[a].name.localeCompare(TEAM[b].name)).map(x => `<option value="${x}" ${x === id ? "selected" : ""}>${esc(TEAM[x].name)}</option>`).join("")}</select></div>
     <div class="grid2">
       <section class="card"><h2>${tn(id)}</h2>
-        <p class="muted small" style="margin:4px 0 10px">${esc(t.stadium)} · ${esc(t.city)} · 2026: ${esc(t.conf)} · 2027 preseason Elo ${t.elo}</p>
+        <p class="muted small" style="margin:4px 0 10px">${esc(t.stadium)} · ${esc(t.city)} · 2026: ${esc(t.conf)} · ${mYear()} preseason Elo ${t.elo}</p>
         <table><tbody>
           <tr><td>Conference</td><td>${esc(S.cname(c.of[id]))}${mStr(c.of[id]) !== "none" ? `, ${esc(mDvName(c.of[id], S.dvOf(id)))} ${S.unitOf(c.of[id])}` : ""}</td></tr>
           ${mates.length ? `<tr><td>${S.unitOf(c.of[id]) === "pod" ? "Pod" : "Division"} mates</td><td class="small">${mates.map(x => esc(TEAM[x].name)).join(", ")}</td></tr>` : ""}
@@ -2434,7 +2552,7 @@ document.addEventListener("click", e => {
   const act = t.dataset.mact;
   if (act === "sim") { mstate.sim = megaSim(mstate.sch, (Math.random() * 1e9) | 0); viewMega(); }
   if (act === "seed") { const v = parseInt($("#mSeed").value, 10); if (Number.isFinite(v)) { mstate.sim = megaSim(mstate.sch, v); viewMega(); } }
-  if (act === "reset") { mstate.cfg = mNorm(null); mSel = null; mApply(); }
+  if (act === "reset") { if(isPC()){ pcPick=null; pcTarget="c2"; } mstate.cfg = mNorm(null); mSel = null; mApply(); }
   if (act === "addconf") mAddConf();
   if (act === "trash" && mSel) mRemove(mSel);
   if (act === "field68") { c.out = []; c.add = []; mSel = null; mApply(); }
@@ -5988,6 +6106,7 @@ document.addEventListener("change", e => { if (e.target.id === "jTeamPick" && js
 // opens the page that shows that season. The visitor's own saved settings for that scenario are put back afterward.
 const RND = [
   { id: "independent", tab: "season", sim: "act" },
+  { id: "pcsa2032", tab: "season", sim: "mact" },
   { id: "mega", tab: "season", sim: "mact" }, { id: "super", tab: "season", sim: "mact" }, { id: "eighty", tab: "season", sim: "mact" },
   { id: "nfl", tab: "season", sim: "nact" }, { id: "nfl32", tab: "season", sim: "nact" },
   { id: "g6", tab: "bracket", sim: "gact", key: () => GKEY, def: () => GDEF, reset: () => { gstate = null; }, opts: { field: [8, 12, 16], pow: [0, 1, 2], byes: ["champs", "top"], fin: ["neutral", "campus"], champ: ["own", "cfp", "bowl"], ccg: ["on", "off"] } },
