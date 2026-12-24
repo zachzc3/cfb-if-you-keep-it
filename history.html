@@ -8,7 +8,7 @@
 try{const t=JSON.parse(localStorage.getItem('cfb.fan.v1')).theme;if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Graduate&family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 /* VOICE: game-day broadcast, confident but honest about the numbers
    IDEA: a stadium scoreboard for a game that never happened
@@ -313,21 +313,54 @@ button.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 const DATA_V='20261223a';{const f0=window.fetch.bind(window);window.fetch=(u,o)=>f0(typeof u==='string'&&/^[\w-]+\.json$/.test(u)?'../cfb-cross-era-sim/'+u+'?v='+DATA_V:u,o)}</script>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <style>
-#hub,#slots,#vSch,#campaign{padding:22px clamp(14px,4vw,40px)}
+/* The home page's look (index.html): sideline clipboard green, Graduate headings, pylon orange for the active tab */
+:root{--bg:light-dark(#f2f4ef,#0e1511);--card:light-dark(#ffffff,#152019);--ink:light-dark(#17221b,#e5ebe6);--mute:light-dark(#5b6a60,#93a398);--line:light-dark(#d6ddd3,#2a3a30);
+ --board:light-dark(#173f2a,#10291b);--bink:#f2f4ef;--acc:light-dark(#b8500f,#f08b47);--turf:light-dark(#1f5c3a,#63c08a);--fill:light-dark(#1f5c3a,#2c7a4e);--pylon:light-dark(#d85f16,#f08b47);--display:Graduate,Rockwell,Georgia,serif;
+ accent-color:var(--fill);scroll-padding-top:60px}
+body{font-size:15px;line-height:1.5}
+:where(a){color:var(--turf)}
+h2{font-family:var(--display);font-weight:400;font-size:22px;line-height:1.2}
+.wrap{max-width:1180px;padding-inline:max(16px,env(safe-area-inset-left,0px)) max(16px,env(safe-area-inset-right,0px))}
+.band{padding-inline:0}
+main{padding-block:20px 60px!important}
+/* the header's parts are laid out by the body, so the tab bar can stick for the whole page */
+#hub{display:contents}
+.masthead{background:var(--board) repeating-linear-gradient(90deg,transparent 0 79px,rgba(255,255,255,.06) 79px 81px);color:var(--bink)}
+.masthead .wrap{padding-block:16px 18px}
+.masthead a{display:inline-block;padding:6px 0;font-size:14px;color:inherit;opacity:.85;text-decoration:none}.masthead a:hover{opacity:1;text-decoration:underline}
+.masthead h1{font-family:var(--display);font-weight:400;font-size:clamp(24px,4.5vw,40px);letter-spacing:.01em;margin:0}
+.masthead p{margin:6px 0 0;font-size:14px;opacity:.85}
+.rail{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--line)}
+.rail .wrap{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}.rail .wrap::-webkit-scrollbar{display:none}
+.rail a{flex:none;padding:12px 12px 10px;font:600 15px/1.4 "Barlow Condensed",sans-serif;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);text-decoration:none;border-bottom:3px solid transparent}
+.rail a:first-child{margin-left:-12px}.rail a:hover{color:var(--ink)}.rail a[aria-current]{color:var(--ink);border-bottom-color:var(--pylon)}
+.keep{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding-top:16px;font-size:14px}.keep #actual{margin-left:auto}
+#slotName{width:210px}
+a:focus-visible,input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--pylon);outline-offset:2px}.rail a:focus-visible{outline-offset:-3px}
+:where(input:not([type=checkbox],[type=radio],[type=range])){font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-height:40px}
+/* dark logos need a light disc behind them in dark mode */
+:where(img[src*="/logos/"]:not([class])){background:light-dark(transparent,#fff);border-radius:50%;padding:1px}
+::placeholder{color:var(--mute);opacity:1}
+.card{border-radius:10px;padding:16px}
+select,button{border-radius:8px}select{font-size:15px;min-height:40px}button{font-size:15px;min-height:40px}
+button:hover:not(:disabled,[aria-pressed=true],.primary){border-color:var(--turf)}
+button.primary,.seg button[aria-pressed=true],.presets button[aria-pressed=true]{background:var(--fill);border-color:var(--fill);color:#fff}
+.seg{width:fit-content;max-width:100%}
 .ectl>div,.mapctl>div,.tools>label,select{max-width:100%;min-width:0}
 #rsFmt,#pFmt,#rlSrc{max-width:min(100%,82vw)}
-.rsgrid{grid-template-columns:repeat(auto-fill,minmax(min(310px,100%),1fr))}#hub a,#campaign a,#slots a{color:inherit;text-decoration:underline;text-underline-offset:4px}
-#hub h1{font-size:clamp(32px,6vw,62px);margin:12px 0}
-.tools{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:12px 0}
-#hub .tools a{border:1px solid var(--line);padding:9px 13px;border-radius:8px;text-decoration:none}
-#hub .tools a[aria-current]{background:#154637;color:white}
-#campaign,#slots{padding-bottom:60px}#campaign select{max-width:100%}#transfer:disabled{opacity:.45;cursor:not-allowed}
+.rsgrid{grid-template-columns:repeat(auto-fill,minmax(min(310px,100%),1fr))}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}
+#campaign select,#slots select{width:auto}#campaign p{max-width:80ch}
+#worldPanel>.card{margin-bottom:22px}#worldPanel .card h2::first-letter{text-transform:uppercase}#worldPanel summary{cursor:pointer;padding:3px 0}
+button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:640px){.keep #actual{margin-left:0}#slotName{flex:1;width:auto}}
 </style></head><body>
-<header class="wrap" id="hub"><a href="./">← If You Keep It</a>
+<header id="hub">
+<div class="masthead"><div class="wrap"><a href="./">← If You Keep It</a>
 <h1>Rewrite History</h1>
-<div class="tools"><a href="#conferences">Realignment lab</a><a href="#season">Change scores</a><a href="#realigned">Play a season</a><a href="#playoff">Retro playoff</a><a href="#titles">Title paths</a><a href="#swap">Swap schedules</a><a href="#universe">Continue a timeline</a><a href="#saves">My Universes</a></div>
-<a id="actual" target="_blank" rel="noopener">Compare with actual history ↗</a>
-<div class="tools"><input id="slotName" placeholder="Name this universe" maxlength="60" aria-label="Universe name"><button id="storeWorld">Save snapshot</button><span id="feedback" role="status"></span></div>
+<p>Change a score, a schedule or a whole conference, then play it out.</p></div></div>
+<nav class="rail" aria-label="Rewrite History tools"><div class="wrap"><a href="#conferences">Realignment lab</a><a href="#season">Change scores</a><a href="#realigned">Play a season</a><a href="#playoff">Retro playoff</a><a href="#titles">Title paths</a><a href="#swap">Swap schedules</a><a href="#universe">Continue a timeline</a><a href="#saves">My Universes</a></div></nav>
+<div class="wrap keep"><input id="slotName" placeholder="Name this universe" maxlength="60" aria-label="Universe name"><button id="storeWorld">Save snapshot</button><span id="feedback" role="status"></span><a id="actual" target="_blank" rel="noopener">Compare with actual history ↗</a></div>
 </header>
 <main class="band" style="padding-top:0" id="vTitles" hidden><div class="wrap" id="titlesRoot"><p class="note">Loading national title arbitrator &amp; championship paths…</p></div></main>
 <main class="wrap" id="vSch" hidden><p id="scStatus"></p><div class="card" id="schSwapCard"></div></main><main class="wrap" id="slots" hidden></main>
@@ -648,7 +681,7 @@ function recompute(){otNote();sCur=rate(scoreOf);sRec=records();renderSeason();r
 let sRec=null;
 const recS=r=>`${r[0]}–${r[1]}${r[2]?'–'+r[2]:''}`;
 function renderSeason(){
-  if(!sMod)return;const {ids}=sMod,ref=SR[sY]||{},ix=new Map(ids.map((t,i)=>[t,i]));
+  if(!sMod)return;document.querySelector('.moreP').hidden=!(EXTRA.some(k=>pHas(k,sY))||PW&&PW.polls.harris[sY]);const {ids}=sMod,ref=SR[sY]||{},ix=new Map(ids.map((t,i)=>[t,i]));
   const hasAP=!!ref.ap,CF=PW&&PW.polls.cfp[sY],cfL=CF?CF.w[CF.w.length-1]:'',hasCFP=!!(CF||ref.cfp),cfR=id=>{if(!CF)return ref.cfp[id]||'';const v=CF.t[id];return v?v[v.length-1]||'':''},hasFPI=!!ref.fpi,CS=PW&&PW.polls.coaches[sY],hasCP=!!CS,cpL=CS?CS.w[CS.w.length-1]:'',cpR=id=>{const v=CS&&CS.t[id];return v?v[v.length-1]||'':''},XS=MORE?EXTRA.filter(k=>pHas(k,sY)):[],xR=(k,id)=>{const v=PW.polls[k][sY].t[id];return v?v[v.length-1]||'':''},HS=MORE&&PW&&PW.polls.harris[sY],hsR=id=>{const v=HS&&HS.t[id];return v?v[v.length-1]||'':''},BS=PW&&PW.polls.bcs[sY],bsR=id=>{const v=BS&&BS.t[id];return v?v[v.length-1]||'':''};
   const ed=sEdits.size,nOT=sNoOT&&otAvail(sY)?sMod.rows.filter(r=>isOT(r.i)&&!sEdits.has(r.i)).length:0;
   $('sEdits').innerHTML=(nOT?`<b>No overtime:</b> ${nOT} overtime game${nOT>1?'s are':' is'} a tie here. `:'')+(ed?`<b>${ed} result${ed>1?'s':''} changed</b> `+[...sEdits].map(([i,v])=>{const g=HI.games[i];return `<button class="chip ed" data-i="${i}" title="Undo this change">${esc(hName(g[3]))} ${v[1]} at ${esc(hName(g[2]))} ${v[0]} <span aria-hidden="true">×</span></button>`}).join('')+` <button id="sReset">Reset all</button>`:'No results changed yet. Edit a score in the schedule to see the rankings move.');
@@ -676,6 +709,9 @@ $('sSched').addEventListener('click',e=>{const tr=e.target.closest('tr[data-i]')
 $('sEdits').addEventListener('click',e=>{if(e.target.closest('#sReset')){sEdits.clear();sSave();recompute();return}const b=e.target.closest('.ed');if(b){sEdits.delete(+b.dataset.i);sSave();recompute()}});
 $('sRank').addEventListener('click',e=>{const tr=e.target.closest('tr[data-t]');if(!tr)return;sTeam=tr.dataset.t;$('sTeam').value=sTeam;sSave();renderSeason();if(innerWidth<900)$('sSchedCard').scrollIntoView({behavior:'smooth'})});
 $('sMore').onclick=()=>{sAll=!sAll;renderSeason()};
+function syncMore(){for(const b of document.querySelectorAll('.moreP')){b.setAttribute('aria-pressed',MORE);b.textContent=MORE?'Hide other polls':'Show other polls'}}
+document.addEventListener('click',e=>{if(!e.target.closest('.moreP'))return;MORE=!MORE;try{localStorage.setItem('cfbmore',MORE?'1':'0')}catch(e){}syncMore();if(sMod)renderSeason()});
+syncMore();
 $('sTeam').onchange=()=>{sTeam=$('sTeam').value;sSave();renderSeason()};
 $('sYear').onchange=()=>{sY=+$('sYear').value;sEdits.clear();sSave();buildSeason()};
 $('sPrev').onclick=()=>{if(sY>Y0){sY--;$('sYear').value=sY;sEdits.clear();sSave();buildSeason()}};
@@ -2753,9 +2789,13 @@ if(params.has('restore')&&restored){timeline=JSON.parse(restored);sessionStorage
 else try{const w=JSON.parse(localStorage.getItem(LIVE));if(w&&w.year&&w.elo&&w.moves&&Array.isArray(w.log))timeline=w}catch{}
 async function visit(){
  const k=current();rlStop();for(const [key,id] of Object.entries(routes))$(id).hidden=k!==key;
- document.querySelectorAll('#hub .tools a').forEach(a=>a.toggleAttribute('aria-current',a.hash==='#'+k));
+ const rail=document.querySelector('.rail');
+ for(const a of rail.querySelectorAll('a'))if(a.hash==='#'+k){a.setAttribute('aria-current','page');const box=a.parentElement;box.scrollLeft=a.offsetLeft-(box.clientWidth-a.offsetWidth)/2}else a.removeAttribute('aria-current');
+ /* a new tab starts at its top, not wherever the last one was scrolled to */
+ const top=document.querySelector('.masthead').offsetHeight;if(!firstVisit&&scrollY>top)scrollTo(0,top);
  if(k==='swap'){await Promise.all([ratingsP,getHist('scStatus')]);$('scStatus').textContent='';renderSchSwap()}else if(k==='titles'){await ratingsP;await loadTitles()}else if(k==='playoff'){await ratingsP;await loadPO()}else if(k==='season')await loadSeason();else if(k==='realigned')await loadRS();else if(k==='saves')showSlots();else{
- await loadConf();
+ const go=$('beginRun');if(!CFD){go.disabled=true;go.textContent='Loading…'}
+ await loadConf();if(CFD){go.disabled=false;go.textContent='Start new timeline'}
  if(firstVisit&&params.get('idea')==='0'){$('rlSrc').value='i0';$('rlSrc').dispatchEvent(new Event('change'))}
  if(k==='universe'){$('beginY').value=firstVisit&&requested>2026?requested:rlBY();if(firstVisit&&params.has('mode'))$('styleMode').value=params.get('mode');if(timeline)drawWorld()}
  }
