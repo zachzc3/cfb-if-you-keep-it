@@ -1744,6 +1744,29 @@ function rsBuild(world){
   /* more games than it really played: drop non-conference games, lower-division opponents first */
   for(const t of teams){let over=(cnt[t]||0)-(tot[t]||0);if(over<=0)continue;const op=g=>g.h===t?g.a:g.h,sc=g=>(top.has(op(g))?0:2)+((cnt[op(g)]||0)>(tot[op(g)]||0)?1:0);
     for(const g of games.filter(g=>!g.cut&&!g.conf&&(g.h===t||g.a===t)).sort((p,q)=>sc(q)-sc(p)||(q.day||0)-(p.day||0))){if(over<=0)break;g.cut=true;cnt[g.h]--;cnt[g.a]--;over--}}
+  /* still short: first real games both teams can take back, then new non-conference games between short teams */
+  const short=t=>(tot[t]||0)-(cnt[t]||0),can=t=>!top.has(t)||short(t)>0;
+  for(const g of dropped)if(g.out&&can(g[2])&&can(g[3])){g.out=false;add(g[2],g[3],{n:!!g[6],conf:null,g,day:g[1],was:true})}
+  for(const g of games)if(g.cut&&can(g.h)&&can(g.a)){g.cut=false;cnt[g.h]++;cnt[g.a]++}
+  const live=new Set(games.filter(g=>!g.cut).map(g=>pk(g.h,g.a))),need0=teams.filter(t=>short(t)>0),fit={};
+  const cost=(a,b)=>fit[pk(a,b)]??=(milesApart(a,b)??1000)/500+Math.abs(E(a)-E(b))/200+(NC[a]&&NC[a]===NC[b]?20:0);
+  let fill=null;
+  for(let tr=0;need0.length>1&&tr<40;tr++){const rnd=rlRand(rlHash('fill|'+y+'|'+tr)),key=new Map(need0.map(t=>[t,rnd()])),lack=new Map(need0.map(t=>[t,short(t)])),pr=new Set(),out=[],stuck=new Set();let sum=0;
+    for(;;){const need=need0.filter(t=>lack.get(t)>0&&!stuck.has(t)).sort((p,q)=>lack.get(q)-lack.get(p)||key.get(p)-key.get(q));if(!need.length)break;
+      const t=need[0],o=need.filter(u=>u!==t&&!live.has(pk(t,u))&&!pr.has(pk(t,u))).sort((p,q)=>cost(t,p)-cost(t,q))[0];
+      if(!o){stuck.add(t);continue}
+      pr.add(pk(t,o));out.push([t,o]);sum+=cost(t,o);for(const u of [t,o])lack.set(u,lack.get(u)-1)}
+    const miss=[...lack.values()].reduce((a,x)=>a+x,0);if(!fill||miss<fill.miss||(miss===fill.miss&&sum<fill.sum))fill={miss,sum,out}}
+  const host=(t,o)=>(Math.abs(E(t)-E(o))>150?E(t)>E(o):(hm[t]||0)<=(hm[o]||0))?[t,o]:[o,t];   /* a much stronger team gets the home game */
+  for(const [t,o] of fill?fill.out:[]){const [h,a]=host(t,o);add(h,a,{n:false,conf:null,day:null,dummy:true});live.add(pk(t,o))}
+  /* nobody short left to pair with: take the place of a lower-division team on someone else's schedule */
+  for(const t of need0)while(short(t)>0){let b=null,bc=1e9;
+    for(const g of games){if(g.cut||g.conf||top.has(g.h)===top.has(g.a))continue;const u=top.has(g.h)?g.h:g.a;if(u===t||live.has(pk(t,u)))continue;const c=cost(t,u);if(c<bc){bc=c;b=[g,u]}}
+    if(!b)break;const [g,u]=b,[h,a]=host(t,u);g.cut=true;cnt[g.h]--;cnt[g.a]--;add(h,a,{n:false,conf:null,day:null,dummy:true});live.add(pk(t,u))}
+  /* still nobody: host a lower-division team whose own game was dropped */
+  const spare=games.filter(g=>g.cut).flatMap(g=>[g.h,g.a]).filter(t=>!top.has(t));
+  for(const t of need0)while(short(t)>0){const o=spare.filter(u=>!live.has(pk(t,u))).sort((p,q)=>(milesApart(t,p)??1000)-(milesApart(t,q)??1000))[0];if(!o)break;
+    spare.splice(spare.indexOf(o),1);add(t,o,{n:false,conf:null,day:null,dummy:true});live.add(pk(t,o))}
   const hfa=(M&&M.hfaElo)||55,eo=id=>top.has(id)?E(id):(rlE(id,y)??1250),G=games.filter(g=>!g.cut),ew={},ng={};
   /* the calendar: weeks run Saturday to Saturday from the season's first game. Each new game goes in a week both teams have open,
      first the weeks their dropped games left open, conference games toward the back of the season, the hardest games to fit first */
@@ -1844,14 +1867,14 @@ function renderRSSched(){
   const r=rsM.real[t]||[0,0,0],m=rsM.mv.length&&rlActive(t,y,rsM.mv),k=NC[t];
   const lost=[...dropped.filter(g=>g.out&&(g[2]===t||g[3]===t)),...games.filter(g=>g.cut&&g.g&&(g.h===t||g.a===t)).map(g=>g.g)];
   $('rsSH').innerHTML=`${hLogo(t,40,'blogo')}<div><h2 style="margin:0">${esc(bName(t))} ${y}</h2><div class="note" style="margin:0">${esc(rsName(k))}${m&&m.to!=='*'?` (moved from ${esc(rsName(AC[t]||null))})`:''} · Elo ${Math.round(E(t))} · really ${rsR(...r)} · expected ${(rsM.ew[t]||0).toFixed(1)}–${((rsM.ng[t]||0)-(rsM.ew[t]||0)).toFixed(1)}${O?` · this time <b>${rsR(O.W[t],O.L[t],O.T[t])}</b>`:''}</div></div>`;
-  $('rsSN').textContent=(O?'Type a new score or hit Flip to change any result: the standings, title games, ranking and postseason follow (games already played stay as they were unless the matchup changes). ':'')+`${mine.length} games: ${mine.filter(([g])=>g.g&&!g.was).length} from the real schedule${mine.some(([g])=>g.dummy)?`, ${mine.filter(([g])=>g.dummy).length} new conference game${mine.filter(([g])=>g.dummy).length>1?'s':''}`:''}${mine.some(([g])=>g.dummy)?' (placed in weeks both teams have open, first the weeks the dropped games left)':''}${mine.some(([g])=>g.was)?`, ${mine.filter(([g])=>g.was).length} against old conference-mates kept to fill the season`:''}.${lost.length?` Dropped from the real schedule: ${lost.map(g=>esc(bName(g[2]===t?g[3]:g[2]))).join(', ')}.`:''}`;
+  $('rsSN').textContent=(O?'Type a new score or hit Flip to change any result: the standings, title games, ranking and postseason follow (games already played stay as they were unless the matchup changes). ':'')+`${mine.length} games: ${mine.filter(([g])=>g.g&&!g.was).length} from the real schedule${[['conference',true],['non-conference',false]].map(([l,c])=>{const n=mine.filter(([g])=>g.dummy&&!!g.conf===c).length;return n?`, ${n} new ${l} game${n>1?'s':''}`:''}).join('')}${mine.some(([g])=>g.dummy)?' (placed in weeks both teams have open, first the weeks the dropped games left)':''}${mine.some(([g])=>g.was)?`, ${mine.filter(([g])=>g.was).length} against old conference-mates kept to fill the season`:''}.${lost.length?` Dropped from the real schedule: ${lost.map(g=>esc(bName(g[2]===t?g[3]:g[2]))).join(', ')}.`:''}`;
   const wks=mine.map(([g])=>g.wk).filter(w=>w!=null),lo=wks.length?Math.min(...wks):0,hi=wks.length?Math.max(...wks):-1,seq=[];
   for(let w=lo;w<=hi;w++){const here=mine.filter(([g])=>g.wk===w);if(here.length)seq.push(...here);else seq.push(['bye',w])}
   for(const x of mine)if(x[0].wk==null)seq.push(x);
   const wl=w=>`<b>Week ${w+1}</b>`,dl=d=>esc((x=>MON[x.getMonth()]+' '+x.getDate())(hDate(d)));
   $('rsSched').innerHTML='<thead><tr><th>Week</th><th>Opponent</th><th>Game</th><th class="n">Win chance</th>'+(O?'<th>Result</th>':'')+'</tr></thead><tbody>'+seq.map(([g,i])=>{if(g==='bye')return `<tr class="byer"><td style="white-space:nowrap">${wl(i)}<small>${dl(sat0w(i))}</small></td><td colspan="${O?4:3}" style="color:var(--mute)">Open date</td></tr>`;
     const home=g.h===t,o=home?g.a:g.h,p=home?g.p:1-g.p;
-    const typ=g.conf?(g.dummy?'Conference · new':'Conference'):g.was?'Non-conference · was a conference game':'Non-conference';
+    const typ=g.conf?(g.dummy?'Conference · new':'Conference'):g.was?'Non-conference · was a conference game':g.dummy?'Non-conference · new':'Non-conference';
     let res='';if(O){const [hs,as,ot]=O.res[i],us=home?hs:as,th=home?as:hs;res=`<td class="sc2"><span class="res ${us>th?'up':us<th?'down':''}">${us>th?'W':us<th?'L':'T'}</span><input type="number" min="0" max="199" inputmode="numeric" data-i="${i}" data-h="${home?1:0}" data-s="u" value="${us}" aria-label="${esc(bName(t))} points"><span>–</span><input type="number" min="0" max="199" inputmode="numeric" data-i="${i}" data-h="${home?1:0}" data-s="t" value="${th}" aria-label="${esc(bName(o))} points"> <button class="rsflip" data-i="${i}">Flip</button>${ot?' <small style="display:inline">OT</small>':''}</td>`}
     return `<tr class="${g.dummy?'newg':''}${O&&O.ed.has(i)?' edited':''}"><td style="white-space:nowrap">${g.wk!=null?wl(g.wk):'—'}<small>${g.day!=null?dl(g.day):'no open week'}</small></td><td>${g.n?'vs':home?'vs':'at'} ${hLogo(o,20)} ${esc(bName(o))}<small>${top.has(o)?`${esc(rsName(NC[o]))} · Elo ${Math.round(E(o))}`:'lower division'}</small></td><td>${typ}</td><td class="n">${rsPc(p)}</td>${res}</tr>`}).join('')+'</tbody>'}
 const sat0w=w=>rsM.sat0+7*w;
