@@ -14,8 +14,8 @@ import pulp
 SRC = sys.argv[1]
 OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 YEAR = 2027
-HFA = 50                      # Elo points of home field, as in the Cross-Era Simulator
-REGRESS = 1 / 3               # offseason regression to 1500, as in the Cross-Era Simulator
+HFA = 40                      # modern 2020s FBS home-field advantage (~3.0 pts)
+REGRESS = 1 / 3               # offseason regression toward a 5-year program prior blended with 1500
 P4 = ("SEC", "Big Ten", "Big 12", "ACC")
 
 # Rivalries: (team, team, name, weight, played every year in 2025?). Weight: 10 iconic, 8 major,
@@ -163,7 +163,20 @@ def solve(m, name):
 
 
 # ---------- teams from the Cross-Era Simulator ----------
-hist, elo, confs = load("history.json"), load("elo.json"), load("confs.json")
+hist, elo, confs, ratings = load("history.json"), load("elo.json"), load("confs.json"), load("ratings.json")
+elo_by_yr = collections.defaultdict(dict)
+for r in ratings["rows"]:
+    if r.get("e") is not None:
+        elo_by_yr[r["id"]][r["y"]] = r["e"]
+
+
+def prog_prior(i, e26):
+    # 5-year (2022-2026) program Elo blended 50/50 with 1500 so established brands retain recruiting inertia
+    recent = [elo_by_yr[i][y] for y in range(2022, 2027) if y in elo_by_yr[i]]
+    avg5 = sum(recent) / len(recent) if recent else e26
+    return 0.5 * avg5 + 0.5 * 1500
+
+
 conf_of = {}
 for c in P4:
     for i in confs["2026"][c]: conf_of[i] = c
@@ -190,7 +203,7 @@ for i in IDS:
     e26 = last_elo(i)
     TEAMS.append({"id": i, "name": NAME[i], "c1": hist["teams"][i][1], "c2": hist["teams"][i][2], "conf": conf_of[i],
                   "stadium": v[0], "city": f"{v[1]}, {v[2]}", "state": v[2], "lat": v[3], "lon": v[4],
-                  "elo26": round(e26), "elo": round(1500 + (e26 - 1500) * (1 - REGRESS))})
+                  "elo26": round(e26), "elo": round(prog_prior(i, e26) + (e26 - prog_prior(i, e26)) * (1 - REGRESS))})
 T = {t["id"]: t for t in TEAMS}
 # Group of Six: the 2026 non-power FBS conferences plus UConn. They're opponents, or power teams if you add them to the field.
 g6_conf = {i: c for c, ids in confs["2026"].items() if c not in P4 for i in ids}
@@ -204,7 +217,7 @@ for i in sorted(g6_conf, key=lambda i: hist["teams"][i][0]):
     v = hist["venues"][g6_venue[i].most_common(1)[0][0]]
     e26 = last_elo(i)
     G6.append({"id": i, "name": hist["teams"][i][0].replace("\ufffd", "e"), "c1": hist["teams"][i][1], "c2": hist["teams"][i][2], "conf": g6_conf[i],
-               "stadium": v[0], "city": f"{v[1]}, {v[2]}", "state": v[2], "lat": v[3], "lon": v[4], "elo26": round(e26), "raw": 1500 + (e26 - 1500) * (1 - REGRESS)})
+               "stadium": v[0], "city": f"{v[1]}, {v[2]}", "state": v[2], "lat": v[3], "lon": v[4], "elo26": round(e26), "raw": prog_prior(i, e26) + (e26 - prog_prior(i, e26)) * (1 - REGRESS)})
 # Calibration from real home games, 2015-2025: Elo points per point of margin, home edge and the spread of results;
 # plus how far below its power-conference host the average visiting Group of Six team rated.
 import bisect

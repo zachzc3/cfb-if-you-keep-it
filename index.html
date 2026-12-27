@@ -456,7 +456,7 @@ summary {cursor:pointer;color:var(--turf);font-weight:600}
   Ratings and team data come from the <a href="https://zachzc3.github.io/cfb-cross-era-sim/">Cross-Era College Football Simulator</a> (CollegeFootballData.com).
   Scenarios are hypothetical. <span id="built"></span>
 </footer>
-<script src="data/independent.js?v=dd9d9facca"></script>
+<script src="data/independent.js?v=961f131f49"></script>
 <script src="data/prestige.js?v=1"></script>
 <script>
 "use strict";
@@ -1181,7 +1181,7 @@ function overview() {
           <li><b>Openers.</b> ${c.specials.presidents ? "The Presidents Cup opens the season on its own on the Thursday before the first Saturday: last season's champion vs runner-up, the one rematch allowed (if they're protected rivals, the champion plays the team it beat in the semifinal). " : ""}${specials.filter(o => o.site !== "Presidents Cup").length ? `${specials.filter(o => o.site !== "Presidents Cup").map(o => esc(SITE[o.site].name)).join(", ")} take the next-best teams by last season's ranking. ` : ""}${c.bowls === "season" ? `Then 19 bowls ${c.bowlPick === "prestige" ? "by prestige tier" : "by conference tie-ins"}, with NFL-stadium bowls on Labor Day weekend before the NFL starts; everyone else plays an on-campus Challenge Game.` : "Everyone else opens against the nearest available opponent."} No opener pairs protected rivals or teams that met in 2026, or repeats a game later in the season.</li>
           ${c.bowls === "spring" ? `<li><b>Spring bowls.</b> The 19 bowls are an April exhibition weekend between the 38 top-ranked teams. They don't count in the record or the ratings.</li>` : ""}
           <li><b>${esc(MODELS[c.model].label)}.</b> ${swissTxt}</li>
-          <li><b>Protected rivals.</b> Up to ${c.maxRivals} per team, played every year${c.model !== "allswiss" ? "; The Game and the Iron Bowl are pulled into rivalry week (Week ${S.L}) first" : `, with The Game and the Iron Bowl in Week ${S.L}`}.</li>
+          <li><b>Protected rivals.</b> Up to ${c.maxRivals} per team, played every year${c.model !== "allswiss" ? `; The Game and the Iron Bowl are pulled into rivalry week (Week ${S.L}) first` : `, with The Game and the Iron Bowl in Week ${S.L}`}.</li>
           <li><b>Rankings.</b> The Independent Power Rating is Elo that moves after every game. The Playoff Index averages a team's power-rating rank and its record rank.</li>
           <li><b>Playoff: ${c.playoff} teams.</b> ${(1 << Math.ceil(Math.log2(c.playoff))) > c.playoff ? `The top ${(1 << Math.ceil(Math.log2(c.playoff))) - c.playoff} seeds get a bye. ` : ""}${rds.map(r => `${r.name} ${fmtDate(r.date, true)}${r.campus ? " on campus" : r.sites[0] === "Championship" ? "" : " at the " + r.sites.map(s => SITE[s].name.replace(" Bowl", "")).join(", ")}`).join("; ")}.${c.armyNavy ? " Army-Navy Saturday (Dec 11) is kept clear." : ""}</li>
         </ul>
@@ -1631,10 +1631,18 @@ const pcNames = ["Big Ten","SEC","ACC","Big 12"];
 const isPC = () => MSC.id === "pcsa2032";
 const mYear = () => isPC() ? 2032 : 2027;
 const pcOrigin = id => pcNames.indexOf(TEAM[id].conf);
-function pcPreset() {
+function pcPreset(ndStart="ind") {
   const confs=pcNames.map((n,i)=>({k:"c"+(i+1),n}));
-  const of=Object.fromEntries(BASE.map(t=>[t,confs[Math.max(0,pcOrigin(t))].k]));
-  return {v:1,confs,of,ag:[],pcRule:"agreed",revenue:[1000,1000,750,650]};
+  const nd=idOf("Notre Dame");
+  const of={}, out=[];
+  BASE.forEach(t=>{
+    const o=pcOrigin(t);
+    if(o>=0)of[t]=confs[o].k;
+    else if(t===nd&&ndStart==="b1g")of[t]="c1";
+    else if(t===nd&&ndStart==="acc")of[t]="c3";
+    else out.push(t);
+  });
+  return {v:1,confs,of,out,ag:[],pcRule:"agreed",ndStart,mediaDilution:true,revenue:[1300,1100,750,650]};
 }
 let pcPick, pcTarget="c2";
 function pcCheck(c,id,k,existing=false,groups=null,year=2032){
@@ -1670,9 +1678,11 @@ function pcInvite(){
 }
 function pcBoard(){
   if(!isPC())return "";
-  const c=mstate.cfg,S=mstate.sch,r=PC_RULES[c.pcRule];
+  const c=mstate.cfg,S=mstate.sch,r=PC_RULES[c.pcRule],nd=idOf("Notre Dame");
   if(!pcPick)pcPick=idOf("Clemson");
+  const ndWhere=c.out.includes(nd)?"ind":c.of[nd]==="c1"?"b1g":c.of[nd]==="c3"?"acc":"other";
   const moves=MF.filter(t=>pcNames[pcOrigin(t)]!==pcNames[c.confs.findIndex(x=>x.k===c.of[t])]);
+  const dropped=c.out.filter(t=>t!==nd);
   const rows=moves.map(t=>{
     const [ok,why]=pcCheck(c,t,c.of[t],true);
     return `<li>${tn(t)} · ${esc(TEAM[t].conf)} → ${esc(S.cname(c.of[t]))}${ok?"":`<div class="warn">Outside current rules · ${esc(why)}</div>`}</li>`;
@@ -1680,8 +1690,9 @@ function pcBoard(){
   const options=(values,selected)=>values.map(([v,n])=>`<option value="${v}" ${selected===v?"selected":""}>${esc(n)}</option>`).join("");
   return `<section class="card pcBoard">
     <div class="badges"><h2>2032 invitation board</h2><a href="#pcsa2032/season" class="btn">Play season →</a></div>
-    ${pcNav()}<p>Notre Dame starts in the Big Ten. Try Clemson or Memphis to the SEC, then compare the rules before making a move.</p>
+    ${pcNav()}<p>Test conference invitations under Section 205. Try Notre Dame, Clemson, or Memphis to the SEC or Big Ten, then compare the rules before making a move.</p>
     <div class="fanrow"><label>Rules <select id="pcRule">${options(Object.entries(PC_RULES).map(([v,x])=>[v,x.name]),c.pcRule)}</select></label>
+    <label>Notre Dame starts <select id="pcNdStart"><option value="ind" ${ndWhere==="ind"?"selected":""}>Independent (2026 actual)</option><option value="b1g" ${ndWhere==="b1g"?"selected":""}>Big Ten</option><option value="acc" ${ndWhere==="acc"?"selected":""}>ACC</option>${ndWhere==="other"?`<option value="other" selected>${esc(S.cname(c.of[nd]))}</option>`:""}</select></label>
     <span class="chip">Over $${r.threshold}M · up to ${r.limit} for outside additions</span></div>
     <div class="pcLeagues">${c.confs.map((cf,i)=>{
       const n=S.mem[cf.k].length,high=c.revenue[i]>r.threshold;
@@ -1690,11 +1701,11 @@ function pcBoard(){
     <div class="fanrow"><label>Program <select id="pcSchool">${options([...BASE,...G6IDS].sort((a,b)=>TEAM[a].name.localeCompare(TEAM[b].name)).map(t=>[t,TEAM[t].name]),pcPick)}</select></label>
       <label>Destination <select id="pcTarget">${options(c.confs.map(x=>[x.k,x.n]),pcTarget)}</select></label></div>
     <div id="pcResult" class="fanrow">${pcInvite()}</div>
-    <details ${moves.some(t=>!pcCheck(c,t,c.of[t],true)[0])?"open":""}><summary>Changes from 2026 · ${moves.length} additions or transfers · ${c.out.length} dropped</summary>
-    <ul>${rows.join("")}${c.out.map(t=>`<li>${tn(t)} · outside the simulated field</li>`).join("")}</ul></details>
-    <p class="small muted">Uses hypothetical conference revenues and 2026 team ratings.</p>
+    <details ${moves.some(t=>!pcCheck(c,t,c.of[t],true)[0])?"open":""}><summary>Changes from 2026 · ${moves.length} additions or transfers${c.out.includes(nd)?" · Notre Dame independent":""}${dropped.length?` · ${dropped.length} dropped`:""}</summary>
+    <ul>${rows.join("")}${c.out.includes(nd)?`<li>${tn(nd)} · remains independent (eligible to be invited above)</li>`:""}${dropped.map(t=>`<li>${tn(t)} · outside the simulated field</li>`).join("")}</ul></details>
+    <p class="small muted">Uses editable conference revenues (anchored near FY2025 distributions) and 2026 team ratings.</p>
     <details id="pcInputs"><summary>Revenue assumptions & bill text</summary>
-      <p>These are hypothetical highest annual conference revenues from FY2025 onward, in millions of dollars. Edit them to test which conferences cross the threshold. A rule change keeps your lineup and flags conflicting moves above.</p>
+      <p>These are editable highest annual conference revenues from FY2025 onward, in millions of dollars (anchored near current gross conference revenues, with Big Ten ahead of SEC and Big 12 between the $600M House and $700M Senate thresholds). Edit them to test which conferences cross the threshold. A rule change keeps your lineup and flags conflicting moves above.</p>
       <div class="pcLeagues">${c.confs.map((cf,i)=>`<label>${esc(pcNames[i])} ($M)<input type="number" min="0" max="10000" step="any" data-pcrev="${i}" value="${c.revenue[i]}"></label>`).join("")}</div>
       <p>We model a football move as a media rights acquisition by an existing conference. A league over the threshold cannot take a covered school unless the resulting league includes at least 75% of FBS (${Math.ceil(.75*(BASE.length+G6IDS.length))} of ${BASE.length+G6IDS.length} here). The ${r.limit}-team limit applies to additions from outside that group.</p>
       <p>For the first six years the lookback is ${r.years} year${r.years===1?"":"s"}. Afterward the bill uses membership the day before the transaction. We assume unchanged 2026 affiliations until one 2032 realignment window. Independents and Group of Six programs start outside the covered group. The four leagues are fixed. New leagues, mergers and contract terms are outside this model.</p>
@@ -1710,6 +1721,18 @@ document.addEventListener("change",e=>{
     $("#pcResult").innerHTML=pcInvite();
   }else if(t.id==="pcRule"){
     mstate.cfg.pcRule=t.value;mApply();
+  }else if(t.id==="pcNdStart"){
+    const nd=idOf("Notre Dame"), c=mstate.cfg, v=t.value;
+    c.ndStart=v;
+    if(v==="ind"){
+      if(!c.out.includes(nd))c.out.push(nd);
+      delete c.of[nd];
+    }else if(v==="b1g"||v==="acc"){
+      c.out=c.out.filter(x=>x!==nd);
+      c.of[nd]=v==="b1g"?"c1":"c3";
+    }
+    delete c.dv.div[nd];delete c.dv.pod[nd];
+    mApply();
   }else if(t.dataset.pcrev!=null){
     if(!t.value||!t.checkValidity()){t.value=mstate.cfg.revenue[t.dataset.pcrev];return;}
     mstate.cfg.revenue[t.dataset.pcrev]=+t.value;mApply();
@@ -1720,7 +1743,7 @@ document.addEventListener("click",e=>{
   if(e.target.id==="pcAdd"&&isPC())mMove(pcPick,pcTarget,null);
 });
 const MSCN = {
-  pcsa2032: { id:"pcsa2032", key:"cfbiyki.pcsa2032.v1", title:"2032 Under the PCSA", def:{struct:"none",cg:8,ccg:"top2",mediaShare:65,mediaGrowth:3}, fresh:pcPreset },
+  pcsa2032: { id:"pcsa2032", key:"cfbiyki.pcsa2032.v2", title:"2032 Under the PCSA", def:{struct:"none",cg:8,ccg:"top2",mediaShare:85,mediaGrowth:3,mediaDilution:true,ndStart:"ind"}, fresh:pcPreset },
   mega: { id: "mega", key: "cfbiyki.mega.v1", title: "Mega Conferences", def: {}, fresh: () => ({}) },
   super: { id: "super", key: "cfbiyki.super.v1", title: "Two Superconferences", def: { struct: "none" }, fresh: () => ({ v: 1, struct: "none", ...superPreset() }) },
   eighty: { id: "eighty", key: "cfbiyki.eighty.v1", title: "80 Teams, 8 Conferences", def: { struct: "none", cg: 7, ncg: "on", split: "bal" },
@@ -2264,34 +2287,36 @@ const pcMoney = x => (x<0?"−":"")+"$"+fmt(Math.abs(x),2)+"M";
 const pcDelta = x => (x>0?"+":"")+pcMoney(x);
 const pcAvg = a => a.reduce((n,v)=>n+v,0)/Math.max(1,a.length);
 const pcValue = id => .4+2*nFanV(id);
+const pcMarginalValue = (id, dilution) => dilution && !BASE.includes(id) ? pcValue(id)*0.45 : pcValue(id);
 const pcBase = pcNames.map((_,i)=>BASE.filter(t=>pcOrigin(t)===i));
 function pcFinances(c,year=2032){
-  const field=MF0(c);
+  const field=MF0(c), dil=c.mediaDilution!==false;
   return c.confs.map(({k,n},i)=>{
     const ids=field.filter(t=>c.of[t]===k), base=pcBase[i];
     const rate=c.revenue[i]*c.mediaShare/100*(1+c.mediaGrowth/100)**(year-2032);
     const unit=rate/base.reduce((s,t)=>s+pcValue(t),0);
-    const pool=ids.reduce((s,t)=>s+pcValue(t)*unit,0), pay=pool/Math.max(1,ids.length);
+    const pool=ids.reduce((s,t)=>s+pcMarginalValue(t,dil)*unit,0), pay=pool/Math.max(1,ids.length);
     const baseline=rate/base.length;
     const strength=pcAvg(ids.map(t=>TEAM[t].elo));
     const finance=baseline?Math.min(1,pay/baseline):0;
     const depth=Math.min(1,ids.length/12), quality=clamp((strength-1200)/400,0,1);
     const stability=Math.round(100*(.4*finance+.3*depth+.3*quality));
-    return {i,k,n,ids,pool,pay,baseline,unit,strength,stability};
+    return {i,k,n,ids,pool,pay,baseline,unit,strength,stability,dil};
   });
 }
 function pcAssumptions(){
   return `<details class="card"><summary>How these estimates work</summary>
-    <p>We use the editable revenue assumptions on the <a href="#pcsa2032">invitation board</a> as a starting point. Media share sets the 2032 rights pool for each original 2026 league. Each program contributes a weight of 0.4 plus its fan base and prestige scores, each scaled to the national maximum. Missing fan estimates count as zero.</p>
-    <p>The pool scales with the change in total weight and annual growth. Members split it evenly. These hypothetical media payouts exclude other conference income, expenses and exit fees.</p>
+    <p>We use the editable revenue assumptions on the <a href="#pcsa2032">invitation board</a> as a starting point (defaulting near FY2025 gross conference revenues, with 85% distributed to schools as media + postseason payouts). Each program contributes a weight of 0.4 plus its fan base and prestige scores, each scaled to the national maximum. Missing fan estimates count as zero.</p>
+    <p>When <b>G6 dilution (45% pro-rata)</b> is on, Power 4 and Notre Dame additions expand a league’s TV pool at full weight, while Group of Six additions expand the pool at 45% of pro-rata—capturing real-world media dilution so rich leagues don’t automatically bloat to 22 with G6 schools. Toggle it off to test linear full pro-rata.</p>
     <p>Stability awards up to 40 points for maintaining the original per-school payout, 30 for reaching 12 teams and 30 for average Elo between 1,200 and 1,600. It is a comparison score, not a survival probability.</p></details>`;
 }
 function pcMedia(){
   const c=mstate.cfg;
   $("#main").innerHTML=pcNav()+`<h2>Media revenue & conference survival</h2>
-    <p>Projected annual media payouts, in millions of dollars. Compare your lineup with the original conferences at the same prices.</p>
-    <form class="card pcForm" id="pcFinance"><label>Media share of revenue (%) <input name="share" type="number" min="0" max="100" required value="${c.mediaShare}"></label>
+    <p>Projected annual distributions per school, in millions of dollars. Compare your lineup with the original conferences at the same prices.</p>
+    <form class="card pcForm" id="pcFinance"><label>Distributable share of revenue (%) <input name="share" type="number" min="0" max="100" required value="${c.mediaShare}"></label>
     <label>Annual growth through 2040 (%) <input name="growth" type="number" min="-10" max="20" step="0.5" required value="${c.mediaGrowth}"></label>
+    <label><input name="dilution" type="checkbox" ${c.mediaDilution!==false?"checked":""}> G6 dilution (45% pro-rata)</label>
     <button class="btn">Update projections</button></form>
     <div class="pcGrid">${pcFinances(c).map(g=>`<section class="card"><h2>${esc(g.n)}</h2>
       <strong class="pcNumber">${pcMoney(g.pay)}</strong> per school
@@ -2304,13 +2329,14 @@ function pcMedia(){
     e.preventDefault();
     c.mediaShare=+e.target.elements.share.value;
     c.mediaGrowth=+e.target.elements.growth.value;
+    c.mediaDilution=e.target.elements.dilution.checked;
     mApply();
   };
 }
 function pcProspect(g,id){
   const distance=pcAvg(g.ids.map(t=>tmiles(t,id)));
   const rivals=g.ids.filter(t=>rivW(t,id)>0);
-  const pay=(g.pool+g.unit*pcValue(id))/(g.ids.length+1);
+  const pay=(g.pool+g.unit*pcMarginalValue(id,g.dil))/(g.ids.length+1);
   const gain=pay-g.pay;
   const geo=g.ids.length?clamp(1-distance/2000,0,1):0;
   const brand=clamp(mPrest(id)/100,0,1);
@@ -2361,6 +2387,8 @@ function pcWindow(c,year,open,seed){
       if(from===g || (from && from.ids.length<=8))continue;
       if(!open && !pcCheck(c,id,g.k,false,groups,year)[0])continue;
       const x=pcProspect(g,id);
+      // When G6 dilution is on, leagues only bid if the addition is accretive/near-neutral (>=99% of current payout) or the league needs scale (<12 members).
+      if(c.mediaDilution!==false && g.ids.length>=12 && x.pay<g.pay*0.99)continue;
       // Keep the school-specific preference shock identical across rule sets.
       const noise=rng(seed+year*10007+g.i*991+j)();
       const utility=x.pay*(.94+.12*noise);
@@ -2406,13 +2434,14 @@ function pcTimeline(){
   $("#main").innerHTML=pcNav()+`<h2>2032–2040 realignment</h2>
     <p>Start both futures from your current lineup. Each year, compare ${esc(PC_RULES[mstate.cfg.pcRule].name)} rules against unrestricted expansion. Both use the same season seeds and school preferences.</p>
     <details class="card"><summary>How offers and seasons work</summary>
-    <p>Each league pursues up to two high-fit candidates and signs at most one per year. A school considers offers above its current payout by 3%, adjusted by a seeded preference of up to ±6%. Outside programs start at zero. The highest available adjusted offer wins. Neither simulation lets an existing league drop below eight by transfers.</p>
+    <p>Each league pursues up to two high-fit candidates and signs at most one per year. ${mstate.cfg.mediaDilution!==false?"With G6 dilution on, leagues of 12+ teams only bid on additions that keep per-school payouts within 1% of current levels (so SEC/Big Ten stop expanding if barred from poaching power brands rather than diluting with G6 schools). ":"With full pro-rata on, every addition scales the TV pie linearly. "}A school considers offers above its current payout by 3%, adjusted by a seeded preference of up to ±6%. Outside programs start at zero. The highest available adjusted offer wins. Neither simulation lets an existing league drop below eight by transfers.</p>
     <p>The 2032 offers use original affiliations. Later years use the previous season’s membership, assuming the initial six-year window has ended. Revenue classifications stay fixed. Unrestricted removes the PCSA transfer and size limits. Annual growth changes projected payouts only.</p>
     <p>Each season uses your football settings and the original Elo ratings. Membership carries forward. Seeds increase by one each year. Results are illustrative and leave your opening lineup unchanged.</p></details>
-    <div class="fanrow"><label>Simulation seed <input type="number" id="pcSeed" step="1" required value="${seed}"></label><button class="btn" id="pcRun">Simulate both futures</button><span role="status" id="pcProgress"></span></div>
+    <div class="fanrow"><label>Simulation seed <input type="number" id="pcSeed" step="1" required value="${seed}"></label><label><input type="checkbox" id="pcDilTog" ${mstate.cfg.mediaDilution!==false?"checked":""}> G6 dilution (45% pro-rata)</label><button class="btn" id="pcRun">Simulate both futures</button><span role="status" id="pcProgress"></span></div>
     <div id="pcYears"></div><div id="pcCompare"></div>`;
   const result=mstate.sim, cached=pcCache.get(result);
   if(cached){$("#pcSeed").value=cached.seed;pcShowYears(cached.rows);}
+  $("#pcDilTog").onchange=e=>{mstate.cfg.mediaDilution=e.target.checked;pcCache.delete(result);mApply();};
   $("#pcRun").onclick=async e=>{
     const button=e.target, status=$("#pcProgress");
     const seedInput=$("#pcSeed");
@@ -2551,7 +2580,7 @@ function mOverview() {
         ${c.ncp === "off" ? `There are no non-conference power games: the rest of the schedule is Group of Six${c.fcs === "on" ? " and FCS" : ""} schools. ` : ""}${c.nc && c.ncp !== "off" ? `Up to ${c.nc} non-conference rival${c.nc > 1 ? "s are" : " is"} kept every year (Georgia-Georgia Tech, Clemson-South Carolina when they're split up). ` : ""}
         ${c.ag.length && c.ncp !== "off" ? `${c.ag.length} scheduling agreement${c.ag.length > 1 ? "s" : ""} (<a href="#${MSC.id}/agreements">Agreements</a>) add${c.ag.length > 1 ? "" : "s"} a challenge Saturday. ` : ""}
         The biggest rivalries go on the last Saturday, Nov 27. ${c.ccg === "nochamp" ? "There are no title games or conference champions" : c.ccg === "bracket" && c.confs.some(x => mStr(x.k) === "pod") ? "The four pod winners play title-game semifinals Dec 4 and the final Dec 11" : "Title games are Dec 4"}, then a ${c.playoff}-team playoff${c.auto === "on" && c.ccg !== "nochamp" ? " with automatic bids for conference champions" : ""}.</p>
-        <p class="small muted">Ratings: end-of-2026 Elo, regressed a third toward the mean, from the Cross-Era Simulator. Same game model as Everyone's Independent.</p></section>
+        <p class="small muted">Ratings: end-of-2026 Elo, regressed a third toward each program’s 5-year prior (blended with 1500), from the Cross-Era Simulator. Same game model as Everyone's Independent (${D.hfa} Elo modern HFA).</p></section>
       <section class="card"><h2>National champion</h2><div class="champ" style="padding:6px">${logo(sim.champ).replace('loading="lazy"', "")}<div class="name">${esc(TEAM[sim.champ].name)}</div>
         <div class="muted">${sim.rec[sim.champ].w}-${sim.rec[sim.champ].l} · ${esc(S.cname(c.of[sim.champ]))} · seed ${sim.sd[sim.champ]}${sim.CB ? ` (${esc(sim.reg[sim.champ])})` : ""}</div></div>
         <div class="actions" style="justify-content:center;margin:10px 0 0"><button class="btn" data-mact="sim">Simulate a new season</button></div></section>
@@ -3787,10 +3816,10 @@ document.addEventListener("change", e => { if (e.target.id === "gTeamPick" && gs
 // Several seasons in a row. Teams sit in levels; each season the bottom of a level goes down and the top of the one below comes up,
 // purely on the standings. Ratings carry over, pulled each offseason toward the level's level (money) and the program's own (brand).
 const LVS = {
-  prorel: { id: "prorel", key: "cfbiyki.prorel.v1", title: "Promotion & Relegation", levels: 2, size: 64, games: 12, rr: false, moves: { 2: "2", 4: "4", 8: "8" },
-    def: { move: 4, seasons: 10, pull: "mix", field: "rating", po: "8" }, pos: { table: "Best record", 4: "4 teams", 8: "8 teams" }, names: ["Top flight", "Second tier"] },
+  prorel: { id: "prorel", key: "cfbiyki.prorel.v2", title: "Promotion & Relegation", levels: 2, size: 64, games: 12, rr: false, moves: { 2: "2", 4: "4", 8: "8" },
+    def: { move: 4, seasons: 10, pull: "mix", field: "rating", po: "8", rel: "2yr" }, pos: { table: "Best record", 4: "4 teams", 8: "8 teams" }, names: ["Top flight", "Second tier"] },
   pyramid: { id: "pyramid", key: "cfbiyki.pyramid.v1", title: "Six-Level Pyramid", levels: 6, size: 8, games: 14, rr: true, adj: true, moves: { 1: "1", 2: "2" },
-    def: { move: 2, seasons: 10, pull: "mix", field: "rating", levels: 6, size: 8 }, names: ["Premier", "Championship", "League One", "League Two", "National", "Regional"] }
+    def: { move: 2, seasons: 10, pull: "mix", field: "rating", levels: 6, size: 8, rel: "1yr" }, names: ["Premier", "Championship", "League One", "League Two", "National", "Regional"] }
 };
 let LV = LVS.prorel, lstate = null; const LST = {};
 function lUse(id) { if (LV.id === id) return; LST[LV.id] = lstate; LV = LVS[id]; lstate = LST[id] || null; }
@@ -3803,6 +3832,7 @@ function lNorm(c) {
   if (!LV.moves[c.move]) c.move = LV.def.move;
   if (![5, 10, 20].includes(c.seasons)) c.seasons = 10;
   if (!LPULL[c.pull]) c.pull = "mix";
+  if (c.rel !== "1yr" && c.rel !== "2yr") c.rel = LV.def.rel || "1yr";
   if (c.field !== "fans") c.field = "rating";
   if (!LV.pos || !LV.pos[c.po]) c.po = LV.pos ? LV.def.po : "table";
   if (LV.adj) {   // the pyramid: 4 to 16 levels of 6 or 8
@@ -3874,15 +3904,27 @@ function lRun(c, seed) {
   const R = rng(seed), pool = lPool(c), L = LV.levels, S = LV.size, mv = c.move;
   let levels = Array.from({ length: L }, (_, i) => pool.slice(i * S, (i + 1) * S));
   const base = levels.map(ids => ids.reduce((s, t) => s + TEAM[t].elo, 0) / ids.length);   // each level's money: its starting teams' average rating
-  const elo = {}; pool.forEach(t => elo[t] = TEAM[t].elo);
+  const elo = {}, prevW = {}, downYr = {}; pool.forEach(t => { elo[t] = TEAM[t].elo; downYr[t] = 0; });
   const seasons = [];
   for (let s = 0; s < c.seasons; s++) {
     const start = { ...elo }, lv = levels.map((ids, li) => lLevel(R, ids, elo, li));
     const up = {}, down = {};
-    const next = lv.map((x, i) => x.table.filter((t, k) => !(i > 0 && k < mv) && !(i < L - 1 && k >= S - mv)));
+    // Relegation order: 2-year rolling wins (when enabled, after year 1) protects blue bloods from single-season fluke drops
+    const relOrder = lv.map((x, i) => {
+      if (c.rel !== "2yr" || s === 0) return x.table;
+      return [...x.ids].sort((a, b) => {
+        const wa = x.rec[a].w + (prevW[a]?.li === i ? prevW[a].w : x.rec[a].w);
+        const wb = x.rec[b].w + (prevW[b]?.li === i ? prevW[b].w : x.rec[b].w);
+        return wb - wa || x.rec[b].w - x.rec[a].w || (x.rec[b].pf - x.rec[b].pa) - (x.rec[a].pf - x.rec[a].pa) || elo[b] - elo[a];
+      });
+    });
+    const relSets = relOrder.map((ord, i) => new Set(i < L - 1 ? ord.slice(S - mv) : []));
+    const upSets = lv.map((x, i) => new Set(i > 0 ? x.table.slice(0, mv) : []));
+    const next = lv.map((x, i) => x.ids.filter(t => !upSets[i].has(t) && !relSets[i].has(t)));
     lv.forEach((x, i) => {
-      if (i > 0) x.table.slice(0, mv).forEach(t => { up[t] = true; next[i - 1].push(t); });
-      if (i < L - 1) x.table.slice(S - mv).forEach(t => { down[t] = true; next[i + 1].push(t); });
+      if (i > 0) x.table.slice(0, mv).forEach(t => { up[t] = true; next[i - 1].push(t); downYr[t] = 0; });
+      if (i < L - 1) relOrder[i].slice(S - mv).forEach(t => { down[t] = true; next[i + 1].push(t); downYr[t] = 1; });
+      x.ids.forEach(t => { prevW[t] = { li: i, w: x.rec[t].w }; });
     });
     let po = null;
     if (c.po !== "table") {   // the top of the table plays off for the title: higher seed hosts, the final at a neutral site
@@ -3892,10 +3934,17 @@ function lRun(c, seed) {
       if (rounds.length >= 3) rounds[rounds.length - 2].labels = ["Higher seed hosts", "Higher seed hosts"];
       po = { seeds, sd, rounds, ...gBracket(R, elo, seeds, rounds, (x, y) => sd[x] < sd[y], () => "Neutral site"), regionNames: ["", "", "", ""], champLabel: `${2027 + s} champion` };
     }
-    seasons.push({ year: 2027 + s, lv, up, down, start, end: { ...elo }, po, champ: po ? po.champ : lv[0].table[0] });
+    seasons.push({ year: 2027 + s, lv, relOrder, up, down, start, end: { ...elo }, po, champ: po ? po.champ : lv[0].table[0] });
     levels = next;
-    // offseason: a third of the way back toward the new level's money, the program's own brand, or half of each
-    levels.forEach((ids, li) => ids.forEach(t => { const tg = c.pull === "level" ? base[li] : c.pull === "program" ? TEAM[t].elo : (base[li] + TEAM[t].elo) / 2; elo[t] += (tg - elo[t]) * D.regress; }));
+    // offseason: parachute brand inertia gives newly relegated clubs 2 years of decaying brand protection before settling into level gravity
+    levels.forEach((ids, li) => ids.forEach(t => {
+      const brand = TEAM[t].elo, lvl = base[li];
+      let bw = c.pull === "level" ? 0 : c.pull === "program" ? 1 : 0.5;
+      if (downYr[t] === 1 && c.pull !== "program") { bw = Math.max(bw, 0.8); downYr[t] = 2; }
+      else if (downYr[t] === 2 && c.pull !== "program") { bw = Math.max(bw, 0.65); downYr[t] = 0; }
+      const tg = bw * brand + (1 - bw) * lvl;
+      elo[t] += (tg - elo[t]) * D.regress;
+    }));
   }
   const lvOf = s => { const m = {}; s.lv.forEach((x, i) => x.ids.forEach(t => m[t] = i)); return m; };
   return { seed, pool, base, seasons, lvOf: seasons.map(lvOf), final: Object.fromEntries(levels.flatMap((ids, i) => ids.map(t => [t, i]))) };
@@ -3940,14 +3989,15 @@ function lOverview() {
   const ever = {}; run.seasons.forEach((s, si) => s.lv[0].ids.forEach(t => ever[t] = (ever[t] || 0) + 1));
   const bigDown = [...run.pool].filter(t => run.seasons.some((s, si) => run.lvOf[si][t] > 0) && lv0[t] === 0).sort((a, b) => mPrest(b) - mPrest(a)).slice(0, 10);
   const fin = s => { const f = s.po.games[s.po.games.length - 1]; return `<div class="small muted">Seed ${s.po.sd[s.champ]}; beat ${esc(TEAM[f.w === f.a ? f.b : f.a].name)} ${Math.max(f.sa, f.sb)}-${Math.min(f.sa, f.sb)}</div>`; };
-  const chRows = run.seasons.map(s => { const r = s.lv[0].rec[s.champ]; return `<tr><td class="n">${s.year}</td><td>${tn(s.champ)}${s.po ? fin(s) : ""}</td><td class="n" style="white-space:nowrap">${r.w}-${r.l}</td><td class="small">${s.lv[0].table.slice(LV.size - c.move).map(t => esc(TEAM[t].name)).join(", ")}</td><td class="small">${L > 1 ? s.lv[1].table.slice(0, c.move).map(t => esc(TEAM[t].name)).join(", ") : ""}</td></tr>`; }).join("");
+  const chRows = run.seasons.map(s => { const r = s.lv[0].rec[s.champ]; const relList = (s.relOrder ? s.relOrder[0] : s.lv[0].table).slice(LV.size - c.move); return `<tr><td class="n">${s.year}</td><td>${tn(s.champ)}${s.po ? fin(s) : ""}</td><td class="n" style="white-space:nowrap">${r.w}-${r.l}</td><td class="small">${relList.map(t => esc(TEAM[t].name)).join(", ")}</td><td class="small">${L > 1 ? s.lv[1].table.slice(0, c.move).map(t => esc(TEAM[t].name)).join(", ") : ""}</td></tr>`; }).join("");
   const sched = LV.rr ? `Each level is ${LV.size} teams playing everyone twice, home and away: ${LV.games} games, no byes, no conferences, no playoff. The table is the season.` : `Each tier's 64 teams split into eight regional conferences of eight every season (redrawn as teams come and go): 7 conference games, then 5 against the nearest teams from other conferences in the tier, ${LV.games} in all. ${c.po === "table" ? "There's no playoff: the tier's best record is the champion." : `The top ${c.po} in the top flight then play off for the title; the table alone decides promotion and relegation.`}`;
   $("#main").innerHTML = `
   <section class="card setup"><div class="head"><h2>Scenario setup</h2><span class="small muted">Changes replay the whole history. <button class="linkbtn" data-lact="reset">Reset to defaults</button></span></div>
     ${setupMode()}
     <div class="opts">
       <div class="opt"><span class="lab">Up and down each year</span>${lSeg("move", LV.moves, c.move)}
-        <div class="hint">The bottom ${c.move} of each level swap with the top ${c.move} of the level below, purely on the table: wins, then head-to-head, then point margin.</div></div>
+        <span class="lab" style="margin-top:10px">Relegation rule</span>${lSeg("rel", { "2yr": "2-year rolling", "1yr": "Single season" }, c.rel)}
+        <div class="hint">${c.rel === "2yr" ? `Promotion uses this season’s table; relegation uses a 2-year rolling win total (after Year 1) so one noisy 12-game slump doesn’t drop a power.` : `The bottom ${c.move} of each level swap with the top ${c.move} of the level below on the single-season table.`}</div></div>
       <div class="opt"><span class="lab">Seasons</span>${lSeg("seasons", { 5: "5", 10: "10", 20: "20" }, c.seasons)}
         <div class="hint">${run.seasons[0].year} to ${run.seasons[last].year}.</div>
         ${LV.adj ? `<span class="lab" style="margin-top:10px">Levels</span>${lSeg("levels", Object.fromEntries(LPLEV.map(n => [n, String(n)])), c.levels)}
@@ -3965,7 +4015,7 @@ function lOverview() {
     <section class="card"><h2>Champions</h2><div class="tw"><table><thead><tr><th class="n">Year</th><th>${esc(LV.names[0])} champion</th><th class="n">W-L</th><th>Relegated</th><th>Promoted</th></tr></thead><tbody>${chRows}</tbody></table></div>
       <p class="small muted">Most titles: ${Object.entries(titles).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([t, k]) => `${esc(TEAM[t].name)} ${k}`).join(", ")}.</p></section>
     <section class="card"><h2>How it works</h2><p class="small">${run.pool.length} programs in ${L} levels of ${LV.size}. ${sched}</p>
-      <p class="small">Ratings carry over: a season's results move them as usual, then each offseason pulls them toward ${c.pull === "level" ? "the level's average" : c.pull === "program" ? "the program's own 2027 rating" : "half the level's average, half the program's own"}.</p>
+      <p class="small">Ratings carry over: a season's results move them as usual, then each offseason pulls them toward ${c.pull === "level" ? "the level's average" : c.pull === "program" ? "the program's own 2027 rating" : "half the level's average, half the program's own"}—with 2-year parachute brand inertia (80% then 65% brand weight) for newly relegated programs so established teams can bounce back.</p>
       <h3>Biggest climbs, ${run.seasons[0].year} to ${run.seasons[last].year + 1}</h3><p class="small">${climbs.length ? climbs.map(x => `${tn(x.t)} ${esc(LV.names[lv0[x.t]])} → ${esc(LV.names[finalLv[x.t]])}`).join("<br>") : "Nobody moved up for good."}</p>
       <h3>Biggest falls</h3><p class="small">${falls.length ? falls.map(x => `${tn(x.t)} ${esc(LV.names[lv0[x.t]])} → ${esc(LV.names[finalLv[x.t]])}`).join("<br>") : "Nobody went down for good."}</p>
       ${bigDown.length ? `<p class="small muted">Started in the ${esc(LV.names[0])} and went down at least once: ${bigDown.map(t => esc(TEAM[t].name)).join(", ")}.</p>` : ""}</section>
@@ -4041,6 +4091,7 @@ function bNorm(c) {
   if (![1, 2].includes(c.legs)) c.legs = 2;
   if (![5, 10, 20].includes(c.seasons)) c.seasons = 10;
   if (!LPULL[c.pull]) c.pull = "mix";
+  if (c.rel !== "1yr" && c.rel !== "2yr") c.rel = LV.def.rel || "1yr";
   if (c.field !== "fans") c.field = "rating";
   if (!c.custom || typeof c.custom !== "object") c.custom = {};
   return c;
@@ -6658,9 +6709,10 @@ function compare(){
 }
 function oddsPanel(c){
   const data=estimates.get(c.result);
+  const moe=data?fmt(1.96*Math.sqrt(.1*.9/data.n)*100,1):null;
   panel("Title odds",`<p>Repeat this schedule with different seeds. Save the results to compare formats. Your current season stays intact.</p>
-    <div class="fanrow">${tool("run100","100 seasons")}${tool("run1000","1,000 seasons")}</div>
-    ${data?`<p>Championships in ${data.n} seasons</p>${tool("save","Save with odds")}
+    <div class="fanrow">${tool("run500","500 seasons")}${tool("run1000","1,000 seasons")}</div>
+    ${data?`<p>Championships in ${fmt(data.n)} seasons <span class="small muted">(~±${moe}% sampling error around 10% odds)</span></p>${tool("save","Save with odds")}
       <table><thead><tr><th>Program</th><th>Titles</th><th>Rate</th></tr></thead><tbody>
       ${Object.keys(c.result.rec).sort((a,b)=>(data.wins[b]||0)-(data.wins[a]||0)).map(id=>`<tr><td>${tn(id)}</td><td>${data.wins[id]||0}</td><td>${fmt(100*(data.wins[id]||0)/data.n,1)}%</td></tr>`).join("")}</tbody></table>`:""}`);
 }
